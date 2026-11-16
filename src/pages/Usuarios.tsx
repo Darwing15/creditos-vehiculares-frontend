@@ -1,108 +1,133 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
     UserPlus, Search, Shield, Mail, MapPin,
     Edit2, CheckCircle, XCircle, ToggleLeft,
 } from 'lucide-react';
 import ModalNuevoUsuario from '../components/ModalNuevoUsuario';
+import ListPagination from '../components/ListPagination';
 import { apiErrorMessage } from '../api/http';
 import { usersApi } from '../api/securityApi';
 import type {
-    CreateUserRequest, UpdateUserRequest, UserResponse,
+    CreateUserRequest, UpdateUserRequest, UserResponse, UserPage, UserFilterOptions,
 } from '../api/securityApi';
 import { useAuthStore } from '../stores/authStore';
 
 /**
  * Consulta y administra usuarios usando las respuestas reales de seguridad.
- * Los filtros operan sobre la lista recibida; esta API aún no ofrece paginación.
+ * Consulta paginas y filtros administrativos con la sesion actual.
  * @author DarwinG
  */
 export default function Usuarios() {
-    const permissions = useAuthStore((state) => state.user?.permissions);
+    const session = useAuthStore((state) => state.user);
+    const permissions = session?.permissions;
+    const canRead = permissions?.includes('security:users:read') === true;
     const canWrite = permissions?.includes('security:users:write') === true;
     const canCreate = canWrite &&
         permissions?.includes('security:users:assign-role') === true &&
         permissions?.includes('security:roles:read') === true &&
         permissions?.includes('security:branches:read') === true;
-    /** Lista visible/setter; solo incorpora registros leídos o confirmados por la API. */
-    const [usuarios, setUsuarios] = useState<UserResponse[]>([]);
+    const [result, setResult] = useState<{
+        session: typeof session;
+        term: string;
+        role: string;
+        branch: string;
+        page: number;
+        revision: number;
+        data: UserPage | null;
+        error: string
+    } | null>(null);
+    const [options, setOptions] = useState<{
+        session: typeof session;
+        revision: number;
+        data: UserFilterOptions | null;
+        error: string
+    } | null>(null);
+    const lifecycle = useRef({ version: 0 });
     /** Registro seleccionado/setter; null distingue creación de edición. */
     const [usuarioEdicion, setUsuarioEdicion] = useState<UserResponse | null>(null);
-    /** Estado/setter de la carga inicial; permite diferenciar carga de una lista vacía. */
-    const [loading, setLoading] = useState(true);
     /** Estado/setter de una escritura; compartido para deshabilitar acciones mientras se espera. */
     const [saving, setSaving] = useState(false);
     /** Mensaje/setter de consulta o escritura; presentarlo dentro del modal cuando está abierto. */
     const [error, setError] = useState<string | null>(null);
     const [modalOpen, setModalOpen] = useState(false);
+    const [modalSession, setModalSession] = useState<typeof session>(null);
+    const modalVisible = modalOpen && modalSession === session;
     const [search, setSearch] = useState('');
     const [roleFilter, setRoleFilter] = useState('');
     const [branchFilter, setBranchFilter] = useState('');
 
-    /**
-     * Efecto de montaje: carga la lista una vez por instancia de la pantalla.
-     * El callback retorna una limpieza que cancela la solicitud al desmontar.
-     * Los callbacks ignoran una respuesta cancelada para no sobrescribir estado obsoleto.
-     */
+    const [page, setPage] = useState(0);
+    const [revision, setRevision] = useState(0);
+    const term = search.trim();
+    const current = result?.session === session && result.term === term && result.role === roleFilter && result.branch === branchFilter && result.page === page && result.revision === revision ? result : null;
+    const loading = current === null;
+    const currentOptions = options?.session === session ? options : null;
+    const visibleUsers = current?.data?.items ?? [];
+    const roleOptions = [...(currentOptions?.data?.roles ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    const branchOptions = [...(currentOptions?.data?.branches ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+
     useEffect(() => {
-        /** Cancelación de esta carga; no se reutiliza para operaciones de escritura. */
         const controller = new AbortController();
-        usersApi.list(controller.signal)
-            /** Recibe data como array del backend y adapta cada registro al JSX existente. */
-            .then((data) => {
-                if (!controller.signal.aborted) setUsuarios(data);
-            })
-            .catch((cause: unknown) => {
-                if (!controller.signal.aborted) setError(apiErrorMessage(cause));
-            })
-            .finally(() => {
-                if (!controller.signal.aborted) setLoading(false);
-            });
+        async function loadOptions() {
+            if (!canRead) return;
+            try {
+                const data = await usersApi.filterOptions(controller.signal);
+                if (!controller.signal.aborted && useAuthStore.getState().user === session)
+                    setOptions({ session, revision, data, error: '' });
+            } catch (cause) {
+                if (!controller.signal.aborted && useAuthStore.getState().user === session)
+                    setOptions(previous => ({
+                        session,
+                        revision,
+                        data: previous?.session === session ? previous.data : null,
+                        error: apiErrorMessage(cause)
+                    }));
+            }
+        }
+        void loadOptions();
         return () => controller.abort();
-    }, []);
+    }, [canRead, session, revision]);
 
-    /** Deriva filtros de registros reales y compara IDs, nunca etiquetas de autorización. */
-    const roleOptions = useMemo(
-        () => Array.from(new Map(
-            usuarios.map((user) => [user.roleId, user.roleName] as const),
-        )),
-        [usuarios],
-    );
-    const branchOptions = useMemo(
-        () => Array.from(new Map(
-            usuarios.map((user) => [user.branchId, user.branchName] as const),
-        )),
-        [usuarios],
-    );
-    const visibleUsers = useMemo(() => {
-        const needle = search.trim().toLocaleLowerCase();
-        return usuarios.filter((user) =>
-            (!needle ||
-                user.fullName.toLocaleLowerCase().includes(needle) ||
-                user.email.toLocaleLowerCase().includes(needle) ||
-                user.roleName.toLocaleLowerCase().includes(needle)) &&
-            (!roleFilter || user.roleId === Number(roleFilter)) &&
-            (!branchFilter || user.branchId === Number(branchFilter)),
-        );
-    }, [usuarios, search, roleFilter, branchFilter]);
-
-    /**
-     * Inserta o sustituye solo una respuesta confirmada por el servidor.
-     * @param user Registro devuelto por POST, PUT o PATCH.
-     * @returns Nada; programa una actualización funcional de la lista local.
-     * @remarks No hace una actualización optimista antes de que el servidor confirme.
-     */
-    const upsertUser = (user: UserResponse) => {
-        setUsuarios((previous) => previous.some((item) => item.id === user.id)
-            ? previous.map((item) => item.id === user.id ? user : item)
-            : [...previous, user]);
-    };
+    useEffect(() => {
+        const tracker = lifecycle.current;
+        const version = ++tracker.version;
+        const controller = new AbortController();
+        async function load() {
+            if (!canRead) return;
+            try {
+                const data = await usersApi.searchPage(term, roleFilter ? Number(roleFilter) : undefined,
+                    branchFilter ? Number(branchFilter) : undefined, page, 10, controller.signal);
+                if (controller.signal.aborted || tracker.version !== version || useAuthStore.getState().user !== session)
+                    return;
+                const lastPage = Math.max(0, data.totalPages - 1);
+                if (page > lastPage) {
+                    setPage(lastPage);
+                    return;
+                }
+                setResult({ session, term, role: roleFilter, branch: branchFilter, page, revision, data, error: '' });
+            } catch (cause) {
+                if (!controller.signal.aborted && tracker.version === version && useAuthStore.getState().user === session)
+                    setResult({
+                        session,
+                        term,
+                        role: roleFilter,
+                        branch: branchFilter,
+                        page, revision,
+                        data: null,
+                        error: apiErrorMessage(cause)
+                    });
+            }
+        }
+        const timer = window.setTimeout(() => { void load(); }, 300);
+        return () => { tracker.version++; controller.abort(); window.clearTimeout(timer); };
+    }, [canRead, session, term, roleFilter, branchFilter, page, revision]);
 
     /**
-     * Alta y edición usan payloads distintos: la contraseña inicial nunca va en PUT.
+     * Alta y edicion usan payloads distintos: la contraseña inicial nunca va en PUT.
      * En fallo, conserva el formulario y muestra el mensaje dentro del modal.
-     * @param values Campos administrativos con roleId/branchId numéricos, sin contraseña.
+     * @param values Campos administrativos con roleId/branchId numericos, sin contraseña.
      * @param initialPassword Contraseña obligatoria solo en alta; nunca se agrega al PUT.
-     * @returns Promesa resuelta después de actualizar la lista o presentar el error.
+     * @returns Promesa resuelta despues de actualizar la lista o presentar el error.
      * @remarks Los fallos se guardan en error para conservar el formulario abierto; no se relanzan.
      */
     const guardarUsuario = async (
@@ -112,9 +137,8 @@ export default function Usuarios() {
         setSaving(true);
         setError(null);
         try {
-            let saved: UserResponse;
             if (usuarioEdicion) {
-                saved = await usersApi.update(usuarioEdicion.id, values);
+                await usersApi.update(usuarioEdicion.id, values);
             } else {
                 if (!initialPassword) {
                     throw new Error('La contraseña inicial es obligatoria.');
@@ -123,23 +147,26 @@ export default function Usuarios() {
                     ...values,
                     password: initialPassword,
                 };
-                saved = await usersApi.create(request);
+                await usersApi.create(request);
             }
-            upsertUser(saved);
+            if (useAuthStore.getState().user !== session)
+                return;
+            setRevision(value => value + 1);
             setModalOpen(false);
             setUsuarioEdicion(null);
         } catch (cause) {
-            setError(apiErrorMessage(cause));
+            if (useAuthStore.getState().user === session)
+                setError(apiErrorMessage(cause));
         } finally {
             setSaving(false);
         }
     };
 
     /**
-     * Solicita confirmación antes de desactivar y actualiza el estado devuelto por el backend.
+     * Solicita confirmacion antes de desactivar y actualiza el estado devuelto por el backend.
      * @param user Registro seleccionado; active evita ofrecer de nuevo una desactivación ya reflejada.
      * @returns Promesa resuelta tras actualizar la lista o mostrar un error.
-     * @remarks No implementa reactivación ni autoriza la acción: eso corresponde al servidor.
+     * @remarks No implementa reactivacion ni autoriza la accion: eso corresponde al servidor.
      */
     const desactivarUsuario = async (user: UserResponse): Promise<void> => {
         if (saving || !user.active) return;
@@ -147,9 +174,12 @@ export default function Usuarios() {
         setSaving(true);
         setError(null);
         try {
-            upsertUser(await usersApi.deactivate(user.id));
+            await usersApi.deactivate(user.id);
+            if (useAuthStore.getState().user === session)
+                setRevision(value => value + 1);
         } catch (cause) {
-            setError(apiErrorMessage(cause));
+            if (useAuthStore.getState().user === session)
+                setError(apiErrorMessage(cause));
         } finally {
             setSaving(false);
         }
@@ -158,12 +188,14 @@ export default function Usuarios() {
     const abrirModalNuevo = () => {
         setError(null);
         setUsuarioEdicion(null);
+        setModalSession(session);
         setModalOpen(true);
     };
 
     const abrirModalEditar = (user: UserResponse) => {
         setError(null);
         setUsuarioEdicion(user);
+        setModalSession(session);
         setModalOpen(true);
     };
 
@@ -193,7 +225,12 @@ export default function Usuarios() {
                 )}
             </header>
 
-            {!modalOpen && error && (
+            {!modalVisible && (current?.error || currentOptions?.error) && (
+                <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">
+                    {current?.error || `No se pudieron cargar los filtros: ${currentOptions?.error}`}
+                </p>
+            )}
+            {!modalVisible && error && (
                 <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">
                     {error}
                 </p>
@@ -204,8 +241,9 @@ export default function Usuarios() {
                     <Search className="absolute left-3 top-2.5 text-slate-400" size={18} />
                     <input
                         type="search"
+                        maxLength={150}
                         value={search}
-                        onChange={(event) => setSearch(event.target.value)}
+                        onChange={(event) => { setSearch(event.target.value); setPage(0); }}
                         placeholder="Buscar por nombre, correo o rol"
                         className="w-full rounded-lg border border-slate-200 py-1.5 pl-9 pr-4 text-sm"
                     />
@@ -214,11 +252,12 @@ export default function Usuarios() {
                     <span className="sr-only">Filtrar por sucursal</span>
                     <select
                         value={branchFilter}
-                        onChange={(event) => setBranchFilter(event.target.value)}
+                        onChange={(event) => { setBranchFilter(event.target.value); setPage(0); }}
                         className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
                     >
                         <option value="">Todas las sucursales</option>
-                        {branchOptions.map(([id, name]) => (
+                        {branchFilter && !branchOptions.some(option => String(option.id) === branchFilter) && <option value={branchFilter}>Sucursal #{branchFilter} (sin usuarios)</option>}
+                        {branchOptions.map(({ id, name }) => (
                             <option key={id} value={id}>{name}</option>
                         ))}
                     </select>
@@ -227,20 +266,23 @@ export default function Usuarios() {
                     <span className="sr-only">Filtrar por rol</span>
                     <select
                         value={roleFilter}
-                        onChange={(event) => setRoleFilter(event.target.value)}
+                        onChange={(event) => { setRoleFilter(event.target.value); setPage(0); }}
                         className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
                     >
                         <option value="">Todos los roles</option>
-                        {roleOptions.map(([id, name]) => (
+                        {roleFilter && !roleOptions.some(option => String(option.id) === roleFilter) && <option value={roleFilter}>Rol #{roleFilter} (sin usuarios)</option>}
+                        {roleOptions.map(({ id, name }) => (
                             <option key={id} value={id}>{name}</option>
                         ))}
                     </select>
                 </label>
+                <button type="button" disabled={loading || saving} onClick={() => setRevision(value => value + 1)}
+                    className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm disabled:opacity-50">Actualizar</button>
             </div>
 
             {loading ? (
                 <p role="status">Cargando usuarios…</p>
-            ) : (
+            ) : current?.data && (
                 <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
                     <table className="w-full border-collapse text-left text-sm">
                         <thead className="border-b border-slate-100 bg-slate-50 text-xs uppercase text-slate-500">
@@ -318,10 +360,11 @@ export default function Usuarios() {
                             )}
                         </tbody>
                     </table>
+                    <ListPagination total={current.data.totalElements} page={page} pageSize={10} onPageChange={setPage} />
                 </div>
             )}
 
-            {modalOpen && <ModalNuevoUsuario
+            {modalVisible && <ModalNuevoUsuario
                 key={usuarioEdicion?.id ?? 'new'}
                 isOpen={modalOpen}
                 onClose={cerrarModal}

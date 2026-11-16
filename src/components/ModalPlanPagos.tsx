@@ -3,7 +3,14 @@ import { X, Printer, CheckCircle, Clock, AlertCircle } from 'lucide-react';
 interface ModalPlanPagosProps {
     isOpen: boolean;
     onClose: () => void;
-    credito: any; // Aquí reemplazas con tu tipo/interfaz real más adelante
+    credito: {
+        id: string | number;
+        cliente: string;
+        vehiculo: string;
+        total: string | number;
+        cuotas: string | number;
+        estado: string;
+    } | null;
 }
 
 // Mock de cuotas para el diseño
@@ -34,6 +41,10 @@ export default function ModalPlanPagos({ isOpen, onClose, credito }: ModalPlanPa
                     </button>
                 </div>
 
+                <div role="note" aria-label="Cronograma de ejemplo" className="mx-6 mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                    <strong>Cronograma de ejemplo.</strong> Las cuotas mostradas no corresponden al crédito y no se pueden imprimir.
+                </div>
+
                 {/* Resumen Superior */}
                 <div className="px-6 py-4 grid grid-cols-2 md:grid-cols-4 gap-4 bg-white border-b border-slate-100 flex-shrink-0">
                     <div className="bg-slate-50 p-3 rounded-lg border border-slate-100">
@@ -56,7 +67,7 @@ export default function ModalPlanPagos({ isOpen, onClose, credito }: ModalPlanPa
                     </div>
                 </div>
 
-                {/* Tabla de Cuotas (Área scrolleable) */}
+                {/* Tabla de Cuotas (Area scrolleable) */}
                 <div className="flex-1 overflow-auto p-4 sm:p-6 bg-slate-50/50">
                     <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
                         <div className="overflow-x-auto">
@@ -104,7 +115,7 @@ export default function ModalPlanPagos({ isOpen, onClose, credito }: ModalPlanPa
 
                 {/* Footer del Modal */}
                 <div className="px-6 py-4 border-t border-slate-100 bg-white flex justify-between items-center flex-shrink-0">
-                    <button className="flex items-center gap-2 text-slate-600 hover:text-indigo-600 font-medium text-sm transition-colors">
+                    <button type="button" disabled title="No disponible en demostración" className="flex items-center gap-2 text-slate-600 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed">
                         <Printer size={18} /> Imprimir Cronograma
                     </button>
                     <button onClick={onClose} className="px-5 py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-sm font-medium shadow-sm transition-colors">

@@ -11,6 +11,7 @@ import {
     XCircle
 } from 'lucide-react';
 import ModalNuevaSucursal from '../components/ModalNuevaSucursal';
+import type { SucursalDemo } from '../components/ModalNuevaSucursal';
 
 const sucursalesIniciales = [
     { id: 1, codigo: 'CENT', nombre: 'Sede Central (Tocahe)', direccion: 'Av. Ricardo Palma 202', telefono: '(042) 715-4000', encargado: 'Rosalina Gonzales Marchena', cajaActual: 'S/ 24,500.00', estado: 'activo' },
@@ -20,14 +21,14 @@ const sucursalesIniciales = [
 export default function Sucursales() {
     const [sucursales] = useState(sucursalesIniciales);
     const [modalOpen, setModalOpen] = useState(false);
-    const [sucursalEdicion, setSucursalEdicion] = useState<any>(null);
+    const [sucursalEdicion, setSucursalEdicion] = useState<SucursalDemo | null>(null);
 
     const abrirModalNueva = () => {
         setSucursalEdicion(null);
         setModalOpen(true);
     };
 
-    const abrirModalEditar = (sucursal: any) => {
+    const abrirModalEditar = (sucursal: SucursalDemo) => {
         setSucursalEdicion(sucursal);
         setModalOpen(true);
     };
@@ -55,13 +56,14 @@ export default function Sucursales() {
                     <Search className="absolute left-3 top-2.5 text-slate-400" size={18} />
                     <input
                         type="text"
+                        disabled aria-label="Buscar sucursales no disponible en demostración"
                         placeholder="Buscar sucursal por nombre, ciudad o código..."
                         className="w-full pl-9 pr-4 py-1.5 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
                     />
                 </div>
             </div>
 
-            {/* Grid Dinámico de Sedes */}
+            {/* Grid Dinamico de Sedes */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                 {sucursales.map((s) => (
                     <div
@@ -115,7 +117,7 @@ export default function Sucursales() {
                             </div>
                         </div>
 
-                        {/* Base de la tarjeta: Botones de Acción */}
+                        {/* Base de la tarjeta: Botones de Accion */}
                         <div className="px-5 py-3.5 bg-slate-50/70 border-t border-slate-100 flex justify-end gap-2">
                             <button
                                 onClick={() => abrirModalEditar(s)}

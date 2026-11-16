@@ -1,5 +1,5 @@
 /** 
- * Paginacion local del conjunto ya cargado de la sucursal. 
+ * Controles de paginacion para un total local o consultado al servidor. 
  * @author DarwinG 
  */
 type Props = {

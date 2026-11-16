@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
+import { uppercaseUncontrolled } from '../utils/uppercase';
 import { X, UserPlus, Key } from 'lucide-react';
 import { apiErrorMessage } from '../api/http';
 import { branchesApi, rolesApi } from '../api/securityApi';
@@ -8,7 +9,7 @@ import type {
 import { useAuthStore } from '../stores/authStore';
 
 /**
- * Contrato del formulario de usuarios; la página conserva la responsabilidad
+ * Contrato del formulario de usuarios; la pagina conserva la responsabilidad
  * de escribir, actualizar la lista y cerrar solamente tras una respuesta exitosa.
  * @author DarwinG
  */
@@ -179,6 +180,9 @@ export default function ModalNuevoUsuario({
                                     id="usuario-full-name"
                                     name="fullName"
                                     type="text"
+                                    autoCapitalize="characters"
+                                    onInput={uppercaseUncontrolled}
+                                    onCompositionEnd={uppercaseUncontrolled}
                                     required
                                     maxLength={150}
                                     defaultValue={usuario?.fullName ?? ''}

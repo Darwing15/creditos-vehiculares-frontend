@@ -1,0 +1,9 @@
+# Selectores paginados en la nueva solicitud
+
+El formulario de creación consulta `/customers/page` y `/vehicles/page` con páginas de diez; para vehículos envía `status=AVAILABLE`. Cada selector permite buscar, avanzar y retroceder, informa el total y conserva el elemento seleccionado cuando cambia el filtro o la página. La selección se puede quitar eligiendo la opción inicial. Una búsqueda fallida ofrece reintentar sin borrar la selección; las respuestas anteriores se cancelan o descartan. El diálogo admite desplazamiento en pantallas pequeñas.
+
+La búsqueda espera 300 ms tras escribir; los campos admiten hasta 150 unidades UTF-16, en coherencia con los endpoints actuales. La selección se mantiene en memoria del formulario; cerrar o cambiar de usuario/sucursal reinicia el diálogo. La API de creación continúa validando cliente activo y de la sucursal, disponibilidad del vehículo y coincidencia del precio con el inventario. La simulación, las reglas financieras y las condiciones para registrar conservan su comportamiento. Si el vehículo deja de estar disponible o cambia su precio, el backend rechazará la operación y el operador deberá elegir o consultar de nuevo la unidad.
+
+Se requieren los endpoints paginados de los bricks 2 y 3 y los permisos `customers:read`, `vehicles:read` y `credit-applications:create`. El listado de Solicitudes usa `/credit-applications/page`; los nombres visibles se determinan con los permisos del servidor y los datos de la sucursal. Los endpoints originales no se retiran.
+
+`npm run check` verifica lint, pruebas de Node y compilación. `npm run test:browser` utiliza Chromium y una API simulada; se prueban selecciones fuera de la primera página, filtros, preservación, errores, respuestas tardías, pantalla móvil y simulación. No se prueba aquí una base de datos real ni conexiones a un backend desplegado.

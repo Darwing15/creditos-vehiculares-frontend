@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Search, Plus, Filter, Clock, CheckCircle, RefreshCw } from 'lucide-react';
 import ModalNuevoCredito from '../components/ModalNuevoCredito';
 import ModalAprobarSolicitud from '../components/ModalAprobarSolicitud';
-import { catalogApi } from '../api/catalogApi';
-import type { CustomerOption, VehicleOption } from '../api/catalogApi';
+import ListPagination from '../components/ListPagination';
 import { creditApplicationsApi } from '../api/creditApplicationsApi';
-import type { ApplicationStatus, CreditApplication } from '../api/creditApplicationsApi';
+import type {
+  ApplicationStatus, CreditApplication,
+  CreditApplicationPage, CreditApplicationPageItem
+} from '../api/creditApplicationsApi';
 import { apiErrorMessage } from '../api/http';
 import { useAuthStore } from '../stores/authStore';
 
@@ -29,82 +31,88 @@ const statusStyles: Record<ApplicationStatus, string> = {
 };
 
 /**
- * Consulta solicitudes por sucursal, conserva fallos por recurso y distingue
- * una consulta fallida de un listado vacio. Descarta respuestas obsoletas.
+ * Consulta solicitudes paginadas por sucursal y distingue errores de listados vacios.
+ * Descarta respuestas obsoletas y conserva la identidad de la sesion.
  * @author DarwinG
  */
 export default function Creditos() {
   const user = useAuthStore(state => state.user);
   const [open, setOpen] = useState(false);
-  const [selectedCode, setSelectedCode] = useState<string | null>(null);
+  const [selected, setSelected] = useState<{
+    session: typeof user;
+    item: CreditApplicationPageItem
+  } | null>(null);
   const [notice, setNotice] = useState('');
   const [status, setStatus] = useState<ApplicationStatus>('PENDING');
-  const [rows, setRows] = useState<CreditApplication[]>([]);
-  const [customers, setCustomers] = useState<CustomerOption[]>([]);
-  const [vehicles, setVehicles] = useState<VehicleOption[]>([]);
   const [search, setSearch] = useState('');
-  const [errors, setErrors] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [listFailed, setListFailed] = useState(false);
+  const [page, setPage] = useState(0);
   const [revision, setRevision] = useState(0);
-  const requestVersion = useRef(0);
+  const [result, setResult] = useState<{
+    session: typeof user;
+    status: ApplicationStatus;
+    term: string;
+    page: number;
+    revision: number;
+    data: CreditApplicationPage | null;
+    error: string
+  } | null>(null);
+  const requestVersion = useRef({ version: 0 });
   const canRead = user?.permissions.includes('credit-applications:read') ?? false;
-  const canReadCustomers = user?.permissions.includes('customers:read') ?? false;
-  const canReadVehicles = user?.permissions.includes('vehicles:read') ?? false;
   const canCreate = ['credit-applications:create', 'customers:read', 'vehicles:read']
     .every(permission => user?.permissions.includes(permission));
+  const term = search.trim();
+  const current = result?.session === user && result.status === status && result.term === term && result.page === page && result.revision === revision ? result : null;
+  const loading = current === null;
+  const selectedItem = selected?.session === user ? selected.item : null;
 
   useEffect(() => {
-    const version = ++requestVersion.current;
-    let cancelled = false;
+    const tracker = requestVersion.current;
+    const version = ++tracker.version;
+    const controller = new AbortController();
     async function load() {
-      setLoading(true);
-      setErrors([]);
-      setRows([]);
-      setCustomers([]);
-      setVehicles([]);
-      setListFailed(false);
-      if (!canRead) {
-        setErrors(['No tienes permiso para consultar solicitudes de crédito.']);
-        setListFailed(true);
-        setLoading(false);
-        return;
+      if (!canRead) return;
+      try {
+        const data = await creditApplicationsApi.searchPage(status, term, page, 10, controller.signal);
+        if (controller.signal.aborted || tracker.version !== version || useAuthStore.getState().user !== user) return;
+        const lastPage = Math.max(0, data.totalPages - 1);
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+        setResult({
+          session: user,
+          status,
+          term,
+          page,
+          revision,
+          data,
+          error: ''
+        });
+      } catch (failure) {
+        if (!controller.signal.aborted && tracker.version === version && useAuthStore.getState().user === user)
+          setResult({
+            session: user,
+            status,
+            term,
+            page,
+            revision,
+            data: null,
+            error: apiErrorMessage(failure)
+          });
       }
-      const [applications, clients, inventory] = await Promise.allSettled([
-        creditApplicationsApi.list(status),
-        canReadCustomers ? catalogApi.customers() : Promise.resolve([] as CustomerOption[]),
-        canReadVehicles ? catalogApi.vehicles() : Promise.resolve([] as VehicleOption[]),
-      ]);
-      if (cancelled || version !== requestVersion.current)
-        return;
-      const messages: string[] = [];
-      if (applications.status === 'fulfilled')
-        setRows(applications.value);
-      else {
-        setListFailed(true);
-        messages.push('Solicitudes: ' + apiErrorMessage(applications.reason));
-      }
-      if (clients.status === 'fulfilled')
-        setCustomers(clients.value);
-      else messages.push('Clientes: ' + apiErrorMessage(clients.reason));
-      if (inventory.status === 'fulfilled')
-        setVehicles(inventory.value);
-      else messages.push('Vehículos: ' + apiErrorMessage(inventory.reason));
-      setErrors(messages);
-      setLoading(false);
     }
-    void load();
-    return () => { cancelled = true; };
-  }, [status, revision, canRead, canReadCustomers, canReadVehicles, user]);
+    const timer = window.setTimeout(() => {
+      void load();
+    }, 300);
+    return () => {
+      tracker.version++;
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [status, term, page, revision, canRead, user]);
 
-  const customerNames = useMemo(() => new Map(customers.map(c => [c.id, c.fullName])), [customers]);
-  const vehicleNames = useMemo(() => new Map(vehicles.map(v => [v.id, `${v.vehicleType} ${v.brand} ${v.model}`])), [vehicles]);
-  const visible = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase('es-PE');
-    return rows.filter(row => !query || [row.applicationNumber, customerNames.get(row.customerId),
-    vehicleNames.get(row.vehicleId), `Cliente #${row.customerId}`, `Vehículo #${row.vehicleId}`]
-      .join(' ').toLocaleLowerCase('es-PE').includes(query));
-  }, [rows, customerNames, vehicleNames, search]);
+  if (!canRead) return <p role="alert" className="p-6">No tienes permiso para consultar solicitudes de crédito.</p>;
+
   const money = (amount: number, currency: CreditApplication['currency']) =>
     new Intl.NumberFormat('es-PE', { style: 'currency', currency }).format(amount);
 
@@ -120,7 +128,7 @@ export default function Creditos() {
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex gap-3 rounded-xl border border-slate-200 bg-white p-4">
           <Clock className="text-amber-600" /><div><p>Solicitudes en filtro</p>
-            <b>{loading ? 'Cargando…' : listFailed ? 'Sin datos' : visible.length}</b></div>
+            <b>{loading ? 'Cargando…' : current?.error ? 'Sin datos' : current?.data?.totalElements ?? 0}</b></div>
         </div>
         <div className="flex gap-3 rounded-xl border border-slate-200 bg-white p-4">
           <CheckCircle className="text-emerald-600" /><div><p>Estado consultado</p><b>{statusLabels[status]}</b></div>
@@ -129,12 +137,12 @@ export default function Creditos() {
       <div className="flex flex-wrap gap-3">
         <label className="relative min-w-56 flex-1"><span className="sr-only">Buscar solicitudes</span>
           <Search className="absolute left-3 top-3 text-slate-400" size={18} />
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar por cliente, código o vehículo..."
+          <input maxLength={150} value={search} onChange={e => { setSearch(e.target.value); setPage(0); }} placeholder="Buscar por cliente, código o vehículo..."
             className="w-full rounded-lg border border-slate-200 py-2.5 pl-10 pr-4" />
         </label>
         <label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3">
           <Filter size={16} /><span className="sr-only">Estado de solicitud</span>
-          <select value={status} onChange={e => setStatus(e.target.value as ApplicationStatus)} className="py-2.5">
+          <select value={status} onChange={e => { setStatus(e.target.value as ApplicationStatus); setPage(0); }} className="py-2.5">
             <option value="PENDING">Pendientes</option><option value="APPROVED">Aprobadas</option>
             <option value="REJECTED">Rechazadas</option><option value="CANCELLED">Canceladas</option><option value="EXPIRED">Vencidas</option>
           </select>
@@ -142,43 +150,48 @@ export default function Creditos() {
         <button disabled={loading} onClick={() => setRevision(value => value + 1)} aria-label="Actualizar solicitudes"
           className="rounded-lg border border-slate-200 px-3 disabled:opacity-50"><RefreshCw size={18} /></button>
       </div>
-      {errors.length > 0 && <div role="alert" className="space-y-1 rounded-lg bg-rose-50 p-3 text-rose-700">
-        {errors.map(message => <p key={message}>{message}</p>)}
-      </div>}
+      {current?.error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-700">{current.error}</p>}
       {notice && canRead && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-800">{notice}</p>}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div className="overflow-x-auto"><table className="w-full min-w-[800px] text-left" aria-busy={loading}>
-          <thead className="border-b border-slate-200 bg-slate-50"><tr>
-            {['Código', 'Cliente', 'Vehículo', 'Monto financiado', 'Plazo', 'Estado', 'Acciones'].map(label => <th key={label} className="px-6 py-4 text-sm">{label}</th>)}
-          </tr></thead>
-          <tbody className="divide-y divide-slate-100">
-            {loading ? <tr><td colSpan={7} className="p-8 text-center">Cargando…</td></tr>
-              : listFailed ? <tr><td colSpan={7} className="p-8 text-center">No se pudo consultar el listado.</td></tr>
-                : visible.length === 0 ? <tr><td colSpan={7} className="p-8 text-center">No hay solicitudes para este filtro.</td></tr>
-                  : visible.map(row => <tr key={row.applicationCode}>
-                    <td className="px-6 py-4 font-mono">{row.applicationNumber}</td>
-                    <td className="px-6 py-4">{customerNames.get(row.customerId) ?? `Cliente #${row.customerId}`}</td>
-                    <td className="px-6 py-4">{vehicleNames.get(row.vehicleId) ?? `Vehículo #${row.vehicleId}`}</td>
-                    <td className="px-6 py-4">{money(row.financedAmount, row.currency)}
-                      <div className="text-xs text-slate-500">Inicial: {money(row.downPayment, row.currency)}</div></td>
-                    <td className="px-6 py-4">{row.installmentCount} meses</td>
-                    <td className="px-6 py-4"><span className={`rounded-full px-3 py-1 text-sm ${statusStyles[row.status]}`}>{statusLabels[row.status]}</span></td>
-                    <td className="px-6 py-4">{canRead && <button type="button"
-                      onClick={() => { setNotice(''); setSelectedCode(row.applicationCode); }}
-                      className="rounded-lg border border-emerald-200 px-3 py-2 text-sm text-emerald-700 hover:bg-emerald-50"
-                      aria-label={`Revisar solicitud ${row.applicationNumber}`}>Revisar</button>}</td>
-                  </tr>)}
-          </tbody>
-        </table></div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[800px] text-left" aria-busy={loading}>
+            <thead className="border-b border-slate-200 bg-slate-50"><tr>
+              {['Código', 'Cliente', 'Vehículo', 'Monto financiado', 'Plazo', 'Estado', 'Acciones'].map(label => <th key={label} className="px-6 py-4 text-sm">{label}</th>)}
+            </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? <tr><td colSpan={7} className="p-8 text-center">Cargando…</td></tr>
+                : current?.error ? <tr><td colSpan={7} className="p-8 text-center">No se pudo consultar el listado.</td></tr>
+                  : !current?.data?.items.length ? <tr><td colSpan={7} className="p-8 text-center">No hay solicitudes para este filtro.</td></tr>
+                    : current.data.items.map(item => {
+                      const row = item.application; return <tr key={row.applicationCode}>
+                        <td className="px-6 py-4 font-mono">{row.applicationNumber}</td>
+                        <td className="px-6 py-4">{item.customerName ?? `Cliente #${row.customerId}`}</td>
+                        <td className="px-6 py-4">{item.vehicleName ?? `Vehículo #${row.vehicleId}`}</td>
+                        <td className="px-6 py-4">{money(row.financedAmount, row.currency)}
+                          <div className="text-xs text-slate-500">Inicial: {money(row.downPayment, row.currency)}</div></td>
+                        <td className="px-6 py-4">{row.installmentCount} meses</td>
+                        <td className="px-6 py-4"><span className={`rounded-full px-3 py-1 text-sm ${statusStyles[row.status]}`}>{statusLabels[row.status]}</span></td>
+                        <td className="px-6 py-4">{canRead && <button type="button"
+                          onClick={() => { setNotice(''); setSelected({ session: user, item }); }}
+                          className="rounded-lg border border-emerald-200 px-3 py-2 text-sm text-emerald-700 hover:bg-emerald-50"
+                          aria-label={`Revisar solicitud ${row.applicationNumber}`}>Revisar</button>}</td>
+                      </tr>;
+                    })}
+            </tbody>
+          </table>
+        </div>
+        {current?.data && <ListPagination total={current.data.totalElements} page={page} pageSize={10} onPageChange={setPage} />}
       </div>
-      <ModalNuevoCredito isOpen={open && canCreate} onClose={() => setOpen(false)} onCreated={() => setRevision(value => value + 1)} />
-      {selectedCode && canRead && <ModalAprobarSolicitud
-        key={`${selectedCode}:${user?.id}:${user?.branchId}`}
-        applicationCode={selectedCode} customerNames={customerNames} vehicleNames={vehicleNames}
-        onClose={() => setSelectedCode(null)}
-        onApproved={approved => {
-          setSelectedCode(null);
-          setRows(current => current.filter(row => row.applicationCode !== approved.applicationCode));
+      <ModalNuevoCredito key={`${user?.id}:${user?.branchId}`} isOpen={open && canCreate} onClose={() => setOpen(false)} onCreated={() => setRevision(value => value + 1)} />
+      {selectedItem && canRead && <ModalAprobarSolicitud
+        key={`${selectedItem.application.applicationCode}:${user?.id}:${user?.branchId}`}
+        applicationCode={selectedItem.application.applicationCode}
+        customerNames={selectedItem.customerName ? new Map([[selectedItem.application.customerId, selectedItem.customerName]]) : new Map()}
+        vehicleNames={selectedItem.vehicleName ? new Map([[selectedItem.application.vehicleId, selectedItem.vehicleName]]) : new Map()}
+        onClose={() => setSelected(null)}
+        onApproved={(approved: CreditApplication) => {
+          setSelected(null);
           setNotice(`Solicitud ${approved.applicationNumber} aprobada. Puedes consultarla en el filtro Aprobadas.`);
           setRevision(value => value + 1);
         }} />}

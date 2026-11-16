@@ -10,7 +10,7 @@ export default function Cobranza() {
 
   return (
     <div className="p-6 space-y-6">
-      
+
       {/* Encabezado */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
@@ -56,20 +56,21 @@ export default function Cobranza() {
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row gap-4 justify-between items-center">
         <div className="relative w-full sm:w-96">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-          <input 
-            type="text" 
-            placeholder="Buscar cliente o número de crédito..." 
+          <input
+            type="text"
+            disabled aria-label="Buscar cobranzas no disponible en demostración"
+            placeholder="Buscar cliente o número de crédito..."
             className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all text-sm"
           />
         </div>
         <div className="flex w-full sm:w-auto gap-3">
-          <select className="flex-1 sm:w-auto px-4 py-2 border border-slate-200 text-slate-600 rounded-lg bg-white text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+          <select disabled aria-label="Filtro de cobranzas no disponible en demostración" className="flex-1 sm:w-auto px-4 py-2 border border-slate-200 text-slate-600 rounded-lg bg-white text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
             <option value="">Todos los tramos</option>
             <option value="1-8">1 a 8 días (Leve)</option>
             <option value="9-30">9 a 30 días (Medio)</option>
             <option value="30+">Más de 30 días (Alto)</option>
           </select>
-          <button className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg hover:bg-slate-50 flex items-center justify-center gap-2 text-sm font-medium transition-colors">
+          <button type="button" disabled title="No disponible en demostración" className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg flex items-center justify-center gap-2 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed">
             <Filter size={18} />
             <span className="hidden sm:inline">Filtros</span>
           </button>
@@ -110,24 +111,25 @@ export default function Cobranza() {
                     </span>
                   </td>
                   <td className="px-6 py-4">
-                    <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
-                      cobro.estado === 'Riesgo Alto' ? 'bg-rose-100 text-rose-700 border border-rose-200' : 
-                      cobro.estado === 'Atraso Leve' ? 'bg-amber-100 text-amber-700 border border-amber-200' : 
-                      'bg-emerald-100 text-emerald-700 border border-emerald-200'
-                    }`}>
+                    <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${cobro.estado === 'Riesgo Alto' ? 'bg-rose-100 text-rose-700 border border-rose-200' :
+                      cobro.estado === 'Atraso Leve' ? 'bg-amber-100 text-amber-700 border border-amber-200' :
+                        'bg-emerald-100 text-emerald-700 border border-emerald-200'
+                      }`}>
                       {cobro.estado}
                     </span>
                   </td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex justify-end gap-2">
-                      <button 
-                        className="p-2 text-emerald-600 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors flex items-center gap-2 font-medium text-xs border border-emerald-200"
+                      <button
+                        type="button" disabled
+                        className="p-2 text-emerald-600 bg-emerald-50 rounded-lg flex items-center gap-2 font-medium text-xs border border-emerald-200 disabled:opacity-50 disabled:cursor-not-allowed"
                         title="Registrar Pago de Cuota"
                       >
                         <CreditCard size={16} /> Pago
                       </button>
-                      <button 
-                        className="p-2 text-slate-500 hover:text-green-600 hover:bg-green-50 border border-transparent hover:border-green-200 rounded-lg transition-all"
+                      <button
+                        type="button" disabled aria-label="Enviar recordatorio por WhatsApp"
+                        className="p-2 text-slate-500 border border-transparent rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
                         title="Enviar recordatorio por WhatsApp"
                       >
                         <MessageCircle size={18} />

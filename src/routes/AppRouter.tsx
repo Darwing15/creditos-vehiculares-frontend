@@ -17,6 +17,7 @@ import Sucursales from '../pages/Sucursales';
 import Reportes from '../pages/Reportes';
 import Configuracion from '../pages/Configuracion';
 import RequireModule from '../components/RequireModule';
+import { DemoPage } from '../components/DemoNotice';
 
 /** 
  * Usa la politica de modulos tambien para URLs directas. 
@@ -39,17 +40,17 @@ export default function AppRouter() {
         >
           {/* 1. Al entrar a la raiz "/" con sesion iniciada, redirige limpiamente a "/dashboard" */}
           <Route index element={<Navigate to="/dashboard" replace />} />
-          <Route path="dashboard" element={<RequireModule moduleId="dashboard"><Dashboard /></RequireModule>} />
+          <Route path="dashboard" element={<RequireModule moduleId="dashboard"><DemoPage><Dashboard /></DemoPage></RequireModule>} />
           <Route path="clientes" element={<RequireModule moduleId="clientes"><Clientes /></RequireModule>} />
           <Route path="creditos" element={<RequireModule moduleId="creditos"><Creditos /></RequireModule>} />
-          <Route path="cobranza" element={<RequireModule moduleId="cobranza"><Cobranza /></RequireModule>} />
+          <Route path="cobranza" element={<RequireModule moduleId="cobranza"><DemoPage><Cobranza /></DemoPage></RequireModule>} />
           <Route path="inventario" element={<RequireModule moduleId="inventario"><Inventario /></RequireModule>} />
-          <Route path="caja" element={<RequireModule moduleId="caja"><Caja /></RequireModule>} />
+          <Route path="caja" element={<RequireModule moduleId="caja"><DemoPage><Caja /></DemoPage></RequireModule>} />
           <Route path="usuarios" element={<RequireModule moduleId="usuarios"><Usuarios /></RequireModule>} />
 
-          <Route path="sucursales" element={<RequireModule moduleId="sucursales"><Sucursales /></RequireModule>} />
-          <Route path="reportes" element={<RequireModule moduleId="reportes"><Reportes /></RequireModule>} />
-          <Route path="configuracion" element={<RequireModule moduleId="configuracion"><Configuracion /></RequireModule>} />
+          <Route path="sucursales" element={<RequireModule moduleId="sucursales"><DemoPage><Sucursales /></DemoPage></RequireModule>} />
+          <Route path="reportes" element={<RequireModule moduleId="reportes"><DemoPage><Reportes /></DemoPage></RequireModule>} />
+          <Route path="configuracion" element={<RequireModule moduleId="configuracion"><DemoPage><Configuracion /></DemoPage></RequireModule>} />
         </Route>
 
         {/* Redireccion por defecto */}

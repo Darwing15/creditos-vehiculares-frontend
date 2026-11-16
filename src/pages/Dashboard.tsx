@@ -1,17 +1,14 @@
-import { useState, type JSX } from 'react';
+import type { JSX } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
-import { 
-  DollarSign, 
-  Users, 
-  AlertCircle, 
-  TrendingUp, 
-  Download, 
-  FileText, 
-  FileSpreadsheet, 
-  ChevronDown 
+import {
+  DollarSign,
+  Users,
+  AlertCircle,
+  TrendingUp,
+  Download
 } from 'lucide-react';
 
-// Datos simulados de los últimos 6 meses
+// Datos simulados de los ultimos 6 meses
 const data = [
   { name: 'Ene', ventas: 4000 },
   { name: 'Feb', ventas: 3000 },
@@ -22,53 +19,18 @@ const data = [
 ];
 
 export default function Dashboard() {
-  const [isExportOpen, setIsExportOpen] = useState(false);
-
-  const handleExport = (format: 'excel' | 'pdf') => {
-    setIsExportOpen(false);
-    // Aquí se conectará la lógica real con librerías como xlsx o jspdf
-    alert(`Iniciando la generación y descarga del reporte en formato: ${format.toUpperCase()}`);
-  };
-
   return (
     <div className="p-6 space-y-6">
-      {/* Encabezado con Botón de Exportación */}
+      {/* Encabezado con Boton de Exportacion */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-800">Panel de Control</h1>
           <p className="text-slate-500">Bienvenido al sistema de gestión de créditos vehiculares</p>
         </div>
-
-        {/* Botón de Exportar con Dropdown */}
-        <div className="relative">
-          <button 
-            onClick={() => setIsExportOpen(!isExportOpen)}
-            className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 px-4 py-2 rounded-lg flex items-center gap-2 transition-all font-medium shadow-sm"
-          >
-            <Download size={18} className="text-slate-500" />
-            Exportar Reporte
-            <ChevronDown size={16} className={`text-slate-400 transition-transform ${isExportOpen ? 'rotate-180' : ''}`} />
-          </button>
-
-          {isExportOpen && (
-            <div className="absolute right-0 mt-2 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-50 animate-in fade-in slide-in-from-top-1 duration-200">
-              <button 
-                onClick={() => handleExport('excel')}
-                className="w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 transition-colors"
-              >
-                <FileSpreadsheet size={16} className="text-emerald-600" />
-                Descargar Excel (.xlsx)
-              </button>
-              <button 
-                onClick={() => handleExport('pdf')}
-                className="w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 transition-colors"
-              >
-                <FileText size={16} className="text-red-500" />
-                Descargar PDF (.pdf)
-              </button>
-            </div>
-          )}
-        </div>
+        <button type="button" disabled title="No disponible en demostración"
+          className="bg-white text-slate-700 border border-slate-200 px-4 py-2 rounded-lg flex items-center gap-2 font-medium shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+          <Download size={18} className="text-slate-500" /> Exportar Reporte
+        </button>
       </div>
 
       {/* Tarjetas KPI */}
@@ -99,7 +61,7 @@ export default function Dashboard() {
             </ResponsiveContainer>
           </div>
         </div>
-        
+
         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
           <div>
             <h2 className="font-bold text-slate-800 mb-4">Últimas Cobranzas</h2>
@@ -109,7 +71,7 @@ export default function Dashboard() {
               <ActividadItem nombre="Carlos Ruiz" monto="S/ 950" fecha="Ayer, 09:00 AM" />
             </div>
           </div>
-          <button className="w-full text-center text-sm font-medium text-emerald-600 hover:text-emerald-700 mt-4 pt-3 border-t border-slate-100 transition-colors">
+          <button type="button" disabled title="No disponible en demostración" className="w-full text-center text-sm font-medium text-emerald-600 mt-4 pt-3 border-t border-slate-100 disabled:opacity-50 disabled:cursor-not-allowed">
             Ver todas las transacciones
           </button>
         </div>

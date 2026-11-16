@@ -9,13 +9,13 @@ import { vehicleApi } from '../api/vehicleApi';
 import type { CreateVehicle } from '../api/vehicleApi';
 
 const fields: readonly FieldSpec[] = [
-  { name: 'vehicleType', label: 'Tipo de vehículo', maxLength: 50, required: true },
-  { name: 'brand', label: 'Marca', maxLength: 100, required: true },
-  { name: 'model', label: 'Modelo', maxLength: 150, required: true },
-  { name: 'color', label: 'Color', maxLength: 50, required: true },
-  { name: 'chassisNumber', label: 'Número de chasis', maxLength: 100, required: true },
-  { name: 'engineNumber', label: 'Número de motor', maxLength: 100, required: true },
-  { name: 'duaNumber', label: 'DUA', maxLength: 50, required: false },
+  { name: 'vehicleType', label: 'Tipo de vehículo', maxLength: 50, required: true, uppercase: true },
+  { name: 'brand', label: 'Marca', maxLength: 100, required: true, uppercase: true },
+  { name: 'model', label: 'Modelo', maxLength: 150, required: true, uppercase: true },
+  { name: 'color', label: 'Color', maxLength: 50, required: true, uppercase: true },
+  { name: 'chassisNumber', label: 'Número de chasis', maxLength: 100, required: true, uppercase: true },
+  { name: 'engineNumber', label: 'Número de motor', maxLength: 100, required: true, uppercase: true },
+  { name: 'duaNumber', label: 'DUA', maxLength: 50, required: false, uppercase: true },
   { name: 'manufacturingYear', label: 'Año de fabricación', type: 'number', required: true, step: '1', min: -2147483648, max: 2147483647 },
   { name: 'referencePrice', label: 'Precio de referencia', type: 'amount', required: true, step: '0.01', min: 0.01, max: 9999999999.99 }
 ];

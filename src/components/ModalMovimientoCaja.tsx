@@ -1,5 +1,7 @@
 import { X, ArrowUpRight, ArrowDownRight, ReceiptText } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { uppercaseUncontrolled } from '../utils/uppercase';
+import { DemoNotice } from './DemoNotice';
 
 interface ModalMovimientoProps {
     isOpen: boolean;
@@ -8,18 +10,16 @@ interface ModalMovimientoProps {
 }
 
 export default function ModalMovimientoCaja({ isOpen, onClose, tipo }: ModalMovimientoProps) {
-    const [metodoPago, setMetodoPago] = useState('');
-
-    // Limpiar estados cuando el modal cambia o se cierra
-    useEffect(() => {
-        if (!isOpen) setMetodoPago('');
-    }, [isOpen]);
-
     if (!isOpen) return null;
+    return <MovimientoCajaContenido onClose={onClose} tipo={tipo} />;
+}
+
+function MovimientoCajaContenido({ onClose, tipo }: Omit<ModalMovimientoProps, 'isOpen'>) {
+    const [metodoPago, setMetodoPago] = useState('');
 
     const isIngreso = tipo === 'ingreso';
 
-    // Conceptos dinámicos según el tipo de movimiento en vehículos menores
+    // Conceptos dinamicos segun el tipo de movimiento en vehiculos menores
     const conceptos = isIngreso
         ? [
             { value: 'cuota_inicial', label: 'Cuota Inicial (Separación/Venta)' },
@@ -39,7 +39,7 @@ export default function ModalMovimientoCaja({ isOpen, onClose, tipo }: ModalMovi
     return (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
             {/* Contenedor del Modal con Alto Máximo y Scroll Seguro */}
-            <div className="bg-white rounded-xl shadow-xl w-full max-w-lg border border-slate-200 flex flex-col max-h-[90vh] overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div role="dialog" aria-labelledby="movimiento-demo-title" className="bg-white rounded-xl shadow-xl w-full max-w-lg border border-slate-200 flex flex-col max-h-[90vh] overflow-hidden animate-in fade-in zoom-in-95 duration-200">
 
                 {/* Cabecera del Modal (Dinámica según Tipo) */}
                 <div className={`flex justify-between items-center px-6 py-4 border-b border-slate-100 flex-shrink-0 ${isIngreso ? 'bg-emerald-50/50' : 'bg-rose-50/50'
@@ -48,7 +48,7 @@ export default function ModalMovimientoCaja({ isOpen, onClose, tipo }: ModalMovi
                         <div className={`p-1.5 rounded-lg ${isIngreso ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
                             {isIngreso ? <ArrowUpRight size={18} /> : <ArrowDownRight size={18} />}
                         </div>
-                        <h2 className="text-lg font-bold text-slate-800">
+                        <h2 id="movimiento-demo-title" className="text-lg font-bold text-slate-800">
                             Registrar {isIngreso ? 'Ingreso de Efectivo / Dinero' : 'Egreso / Salida de Dinero'}
                         </h2>
                     </div>
@@ -62,6 +62,7 @@ export default function ModalMovimientoCaja({ isOpen, onClose, tipo }: ModalMovi
 
                     {/* Cuerpo del Formulario con scroll en pantallas compactas */}
                     <div className="p-6 space-y-5 overflow-y-auto flex-1 bg-white">
+                        <DemoNotice />
 
                         {/* Campo 1: Monto (Destacado en grande) */}
                         <div className="space-y-1.5">
@@ -76,8 +77,8 @@ export default function ModalMovimientoCaja({ isOpen, onClose, tipo }: ModalMovi
                                     required
                                     placeholder="0.00"
                                     className={`w-full pl-11 pr-4 py-3 border text-2xl font-bold rounded-xl outline-none transition-all ${isIngreso
-                                            ? 'border-slate-200 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-emerald-700'
-                                            : 'border-slate-200 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 text-rose-700'
+                                        ? 'border-slate-200 focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-emerald-700'
+                                        : 'border-slate-200 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 text-rose-700'
                                         }`}
                                 />
                             </div>
@@ -125,6 +126,7 @@ export default function ModalMovimientoCaja({ isOpen, onClose, tipo }: ModalMovi
                                     type="text"
                                     required
                                     placeholder="Ej: 0234159 / YAPE-5489"
+                                    autoCapitalize="characters" onInput={uppercaseUncontrolled} onCompositionEnd={uppercaseUncontrolled}
                                     className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-slate-500 bg-white font-mono uppercase"
                                 />
                             </div>
@@ -134,6 +136,7 @@ export default function ModalMovimientoCaja({ isOpen, onClose, tipo }: ModalMovi
                         <div className="space-y-1.5">
                             <label className="text-xs font-semibold text-slate-600">Detalle o Glosa Descriptiva</label>
                             <textarea
+                                autoCapitalize="characters" onInput={uppercaseUncontrolled} onCompositionEnd={uppercaseUncontrolled}
                                 rows={3}
                                 required
                                 placeholder="Escribe información relevante adicionales (Ej: Nombre del cliente, número de DNI, Chasis de la moto, nro de recibo, etc.)"
@@ -153,8 +156,8 @@ export default function ModalMovimientoCaja({ isOpen, onClose, tipo }: ModalMovi
                             Cancelar
                         </button>
                         <button
-                            type="submit"
-                            className={`px-4 py-2 text-white rounded-lg text-sm font-medium shadow-sm transition-colors ${isIngreso ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
+                            type="submit" disabled title="No disponible en demostración"
+                            className={`px-4 py-2 text-white rounded-lg text-sm font-medium shadow-sm disabled:opacity-50 disabled:cursor-not-allowed ${isIngreso ? 'bg-emerald-600' : 'bg-rose-600'
                                 }`}
                         >
                             Confirmar {isIngreso ? 'Ingreso' : 'Egreso'}

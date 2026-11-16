@@ -7,22 +7,26 @@ import type { CatalogDialogProps, FieldSpec, FormValues } from './CatalogFormDia
 import { customerApi } from '../api/customerApi';
 import type { CreateCustomer } from '../api/customerApi';
 import type { FormLookup } from '../hooks/useFormLookup';
+import { customerDocumentPattern, normalizeCustomerDocument } from '../utils/customerDocument';
 
 const documentLength = (values: FormValues) => values.documentType === 'CE' ? 15 : 8;
 
 const fields: readonly FieldSpec[] = [
   { name: 'documentType', label: 'Tipo de documento', choices: ['DNI', 'CE'], required: true, immutable: true, resetFieldsOnChange: ['documentNumber', 'fullName'] },
-  { name: 'fullName', label: 'Nombre completo', maxLength: 150, required: true },
+  { name: 'fullName', label: 'Nombre completo', maxLength: 150, required: true, uppercase: true },
   {
-    name: 'documentNumber', resetFieldsOnChange: ['fullName'], label: 'Número de documento', maxLength: documentLength, minLength: documentLength, required: true, immutable: true, inputMode: 'numeric',
-    pattern: values => `[0-9]{${documentLength(values)}}`,
-    normalizeInput: (value, values) => value.replace(/[^0-9]/g, '').slice(0, documentLength(values))
+    name: 'documentNumber', resetFieldsOnChange: ['fullName'], label: 'Número de documento', maxLength: documentLength,
+    minLength: values => values.documentType === 'CE' ? 1 : 8, required: true, immutable: true,
+    inputMode: values => values.documentType === 'CE' ? 'text' : 'numeric',
+    hint: values => values.documentType === 'CE' ? 'De 1 a 15 letras o números, sin espacios ni guiones.' : 'Exactamente 8 dígitos.',
+    pattern: values => customerDocumentPattern(values.documentType),
+    normalizeInput: (value, values) => normalizeCustomerDocument(value, values.documentType)
   },
   { name: 'phone', label: 'Teléfono', maxLength: 20, required: false },
   { name: 'email', label: 'Correo electrónico', maxLength: 120, required: false, type: 'email' },
-  { name: 'occupation', label: 'Ocupación', maxLength: 150, required: false },
-  { name: 'address', label: 'Dirección', maxLength: 255, required: false },
-  { name: 'mapReference', label: 'Referencia de ubicación', maxLength: 255, required: false },
+  { name: 'occupation', label: 'Ocupación', maxLength: 150, required: false, uppercase: true },
+  { name: 'address', label: 'Dirección', maxLength: 255, required: false, uppercase: true },
+  { name: 'mapReference', label: 'Referencia de ubicación', maxLength: 255, required: false, uppercase: true },
   { name: 'monthlyIncome', label: 'Ingreso mensual declarado', type: 'amount', min: 0, max: 9999999999.99, step: '0.01' }
 ];
 
@@ -64,5 +68,5 @@ async function save(values: FormValues, revision: string | null, code: string | 
 }
 export default function ModalNuevoCliente(props: CatalogDialogProps) {
   return <CatalogFormDialog {...props} title="cliente" module="customers" fields={fields} load={load} save={save} lookup={dniLookup}
-    note="El DNI consulta el nombre al completar 8 dígitos. El CE requiere 15 dígitos y nombre manual. Revisa el nombre antes de guardar. El documento se conserva al editar; el ingreso mensual es declarado." />;
+    note="El DNI consulta el nombre al completar 8 dígitos. El CE admite de 1 a 15 letras o números y requiere nombre manual. Revisa el nombre antes de guardar. El documento se conserva al editar; el ingreso mensual es declarado." />;
 }

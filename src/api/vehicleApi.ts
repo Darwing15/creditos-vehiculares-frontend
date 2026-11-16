@@ -28,8 +28,32 @@ export type VehicleDetail = CreateVehicle & {
     revision: string
 };
 
+export type VehiclePage = {
+    items: VehicleOption[];
+    page: number;
+    size: number;
+    totalElements: number;
+    totalPages: number;
+};
+
+export type VehicleOverview = {
+    total: number;
+    available: number;
+    reserved: number;
+    brands: string[];
+};
+
 export const vehicleApi = {
     list: (): Promise<VehicleOption[]> => catalogApi.vehicles(),
+
+    searchPage: async (q: string, status: VehicleOption['status'] | '', brand: string,
+        page: number, size: number, signal?: AbortSignal): Promise<VehiclePage> => (
+            await api.get<VehiclePage>('/vehicles/page', { params: { q, status: status || undefined, brand, page, size }, signal })
+        ).data,
+
+    overview: async (signal?: AbortSignal): Promise<VehicleOverview> => (
+        await api.get<VehicleOverview>('/vehicles/overview', { signal })
+    ).data,
 
     get: async (code: string): Promise<VehicleDetail> => (
         await api.get<VehicleDetail>(`/vehicles/${encodeURIComponent(code)}`)

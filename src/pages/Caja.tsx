@@ -25,7 +25,7 @@ const movimientosIniciales = [
 ];
 
 export default function Caja() {
-    const [cajaAbierta, setCajaAbierta] = useState(true);
+    const cajaAbierta = true;
     const [movimientos] = useState(movimientosIniciales);
     const [modalOpen, setModalOpen] = useState(false);
     const [tipoMovimiento, setTipoMovimiento] = useState<'ingreso' | 'egreso'>('ingreso');
@@ -50,12 +50,12 @@ export default function Caja() {
                     <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold ${cajaAbierta ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
                         }`}>
                         <span className={`w-2 h-2 rounded-full ${cajaAbierta ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
-                        Caja {cajaAbierta ? 'Abierta' : 'Cerrada'}
+                        Ejemplo: caja {cajaAbierta ? 'abierta' : 'cerrada'}
                     </span>
 
                     <button
-                        onClick={() => setCajaAbierta(!cajaAbierta)}
-                        className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg shadow-sm border transition-colors ${cajaAbierta
+                        type="button" disabled title="No disponible en demostración"
+                        className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg shadow-sm border disabled:opacity-50 disabled:cursor-not-allowed ${cajaAbierta
                             ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                             : 'bg-slate-800 text-white border-transparent hover:bg-slate-900'
                             }`}
@@ -125,7 +125,7 @@ export default function Caja() {
             {cajaAbierta && (
                 <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-col md:flex-row gap-4 justify-between items-center">
                     <div className="text-sm text-slate-600 text-center md:text-left">
-                        <span className="font-bold text-slate-800">Operaciones Rápidas de Caja:</span> Registre inmediatamente salidas o entradas excepcionales de dinero.
+                        <span className="font-bold text-slate-800">Operaciones Rápidas de Caja:</span> Revisa el diseño de ingresos y egresos; la confirmación no está disponible.
                     </div>
                     <div className="flex gap-3 w-full md:w-auto">
                         <button
@@ -153,16 +153,17 @@ export default function Caja() {
                         <Search className="absolute left-3 top-2.5 text-slate-400" size={18} />
                         <input
                             type="text"
+                            disabled aria-label="Buscar movimientos no disponible en demostración"
                             placeholder="Buscar movimiento..."
                             className="w-full pl-9 pr-4 py-1.5 border border-slate-200 rounded-lg text-sm bg-white outline-none focus:ring-2 focus:ring-emerald-500"
                         />
                     </div>
 
                     <div className="flex gap-2 w-full sm:w-auto justify-end">
-                        <button className="p-2 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-600 transition-colors" title="Filtrar">
+                        <button type="button" disabled className="p-2 border border-slate-200 rounded-lg text-slate-600 disabled:opacity-50 disabled:cursor-not-allowed" title="Filtrar">
                             <Filter size={18} />
                         </button>
-                        <button className="p-2 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-600 transition-colors" title="Exportar Excel">
+                        <button type="button" disabled className="p-2 border border-slate-200 rounded-lg text-slate-600 disabled:opacity-50 disabled:cursor-not-allowed" title="Exportar Excel">
                             <FileSpreadsheet size={18} />
                         </button>
                     </div>
@@ -201,7 +202,7 @@ export default function Caja() {
                                         {m.tipo === 'ingreso' ? '+' : '-'} S/ {m.monto.toFixed(2)}
                                     </td>
                                     <td className="px-6 py-3.5 text-center">
-                                        <button className="text-slate-400 hover:text-indigo-600 transition-colors" title="Imprimir Ticket">
+                                        <button type="button" disabled className="text-slate-400 disabled:opacity-50 disabled:cursor-not-allowed" title="Imprimir Ticket">
                                             <Printer size={16} className="mx-auto" />
                                         </button>
                                     </td>

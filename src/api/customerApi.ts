@@ -31,6 +31,14 @@ export type CustomerDetail = CreateCustomer & {
     revision: string
 };
 
+export type CustomerPage = {
+    items: CustomerOption[];
+    page: number;
+    size: number;
+    totalElements: number;
+    totalPages: number;
+};
+
 export type IdentityLookupResult = {
     documentType: 'DNI';
     documentNumber: string;
@@ -56,6 +64,10 @@ export const customerApi = {
             throw new UiError('INVALID_IDENTITY_RESPONSE');
         return result;
     },
+
+    searchPage: async (q: string, page: number, size: number, signal?: AbortSignal): Promise<CustomerPage> => (
+        await api.get<CustomerPage>('/customers/page', { params: { q, page, size }, signal })
+    ).data,
 
     list: (): Promise<CustomerOption[]> => catalogApi.customers(),
 

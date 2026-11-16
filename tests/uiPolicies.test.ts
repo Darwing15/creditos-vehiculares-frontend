@@ -23,6 +23,11 @@ test('credenciales inválidas tienen una explicación en español', () => {
     'Correo electrónico o contraseña incorrectos.');
 });
 
+test('una combinación de cuotas inviable explica cómo corregirla', () => {
+  assert.match(userMessageForFailure({ hasResponse: true, status: 400,
+    errorCode: 'CREDIT_APPLICATION_UNFEASIBLE_INSTALLMENTS' }), /cuota inicial o el número de cuotas/);
+});
+
 test('login 401 sin contrato no se confunde con sesión expirada', () => {
   assert.equal(userMessageForFailure({ hasResponse: true, status: 401, isLogin: true }), ERROR_MESSAGES.INVALID_CREDENTIALS);
   assert.equal(userMessageForFailure({ hasResponse: true, status: 401 }), ERROR_MESSAGES.UNAUTHORIZED);

@@ -28,6 +28,24 @@ export type CreditApplication = {
 };
 
 /** 
+ * Lectura paginada; los nombres se omiten cuando faltan los permisos correspondientes. 
+ * @author DarwinG
+ */
+export type CreditApplicationPageItem = {
+    application: CreditApplication;
+    customerName: string | null;
+    vehicleName: string | null;
+};
+
+export type CreditApplicationPage = {
+    items: CreditApplicationPageItem[];
+    page: number;
+    size: number;
+    totalElements: number;
+    totalPages: number;
+};
+
+/** 
  * Payload de alta: la sucursal se obtiene del usuario autenticado. 
  * @author DarwinG 
  */
@@ -86,13 +104,21 @@ export const creditApplicationsApi = {
         )).data;
     },
 
+    /** Busca solicitudes de la sucursal; el servidor determina los nombres visibles. */
+    async searchPage(status: ApplicationStatus, q: string, page: number, size: number, signal?: AbortSignal):
+        Promise<CreditApplicationPage> {
+        return (await api.get<CreditApplicationPage>(
+            '/credit-applications/page', { params: { status, q, page, size }, signal }
+        )).data;
+    },
+
     /** Registra la solicitud. */
     async create(request: CreateCreditApplication): Promise<CreditApplication> {
         return (await api.post<CreditApplication>(
             '/credit-applications', request
         )).data;
     },
-    
+
     /** Simula sin registrar solicitud ni credito. */
     async simulate(request: CreditSimulationRequest): Promise<CreditSimulationResponse> {
         return (await api.post<CreditSimulationResponse>(

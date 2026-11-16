@@ -42,7 +42,7 @@ export default function Reportes() {
             {/* Encabezado */}
             <div>
                 <h1 className="text-2xl font-bold text-slate-800">Centro de Reportes e Inteligencia</h1>
-                <p className="text-slate-500">Genera auditorías, analiza carteras de riesgo y exporta datos fiscales oficiales</p>
+                <p className="text-slate-500">Vista previa del diseño de reportes y exportaciones.</p>
             </div>
 
             {/* Panel de Filtros Globales de Consulta */}
@@ -54,6 +54,7 @@ export default function Reportes() {
                     </label>
                     <input
                         type="date"
+                        disabled aria-label="Rango de fechas no disponible en demostración"
                         className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-sm bg-white outline-none focus:ring-2 focus:ring-indigo-500 text-slate-700"
                     />
                 </div>
@@ -62,7 +63,7 @@ export default function Reportes() {
                     <label className="text-xs font-semibold text-slate-600 flex items-center gap-1">
                         <Store size={14} className="text-slate-400" /> Filtrar por Sucursal
                     </label>
-                    <select className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-sm bg-white outline-none focus:ring-2 focus:ring-indigo-500 text-slate-700">
+                    <select disabled aria-label="Filtro de sucursal no disponible en demostración" className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-sm bg-white outline-none focus:ring-2 focus:ring-indigo-500 text-slate-700">
                         <option value="todas">Consolidado Nacional (Todas)</option>
                         <option value="central">Sede Central (Tocache)</option>
                         <option value="ate">Sucursal Tingo María</option>
@@ -70,14 +71,14 @@ export default function Reportes() {
                 </div>
 
                 <div className="flex items-end">
-                    <button className="w-full bg-slate-800 hover:bg-slate-900 text-white text-sm font-medium py-2 px-4 rounded-lg flex items-center justify-center gap-2 transition-colors shadow-sm">
+                    <button type="button" disabled title="No disponible en demostración" className="w-full bg-slate-800 text-white text-sm font-medium py-2 px-4 rounded-lg flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
                         <RefreshCw size={15} /> Procesar Datos del Servidor
                     </button>
                 </div>
 
             </div>
 
-            {/* Grid del Catálogo de Reportes Disponibles */}
+            {/* Grid del Catalogo de Reportes Disponibles */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {catalogoReportes.map((rep) => {
                     const IconComponent = rep.icon;
@@ -98,7 +99,7 @@ export default function Reportes() {
                                 </div>
                             </div>
 
-                            {/* Botón de acciones del reporte */}
+                            {/* Boton de acciones del reporte */}
                             <div className="mt-5 pt-3 border-t border-slate-100 flex justify-between items-center">
                                 <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
                                     {rep.categoria}
@@ -120,7 +121,7 @@ export default function Reportes() {
                 })}
             </div>
 
-            {/* Panel Inferior: Vista Previa y Exportación */}
+            {/* Panel Inferior: Vista Previa y Exportacion */}
             <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
 
                 {/* Cabecera del Panel de Vista Previa */}
@@ -130,15 +131,15 @@ export default function Reportes() {
                             <BarChart3 className="text-indigo-500" size={16} />
                             <h3 className="font-bold text-slate-800 text-sm">Vista Previa: {reporteSeleccionado}</h3>
                         </div>
-                        <p className="text-xs text-slate-400">Muestra los primeros 3 registros encontrados bajo los criterios actuales</p>
+                        <p className="text-xs text-slate-500">Filas de ejemplo; no cambian con la selección del reporte.</p>
                     </div>
 
                     {/* Botones de Descarga en Formatos Oficiales */}
                     <div className="flex items-center gap-2">
-                        <button className="px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors">
+                        <button type="button" disabled title="No disponible en demostración" className="px-3 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed">
                             <FileSpreadsheet size={14} /> Exportar Excel (.xlsx)
                         </button>
-                        <button className="px-3 py-1.5 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors">
+                        <button type="button" disabled title="No disponible en demostración" className="px-3 py-1.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-md text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed">
                             <Download size={14} /> Descargar PDF (.pdf)
                         </button>
                     </div>
@@ -178,7 +179,7 @@ export default function Reportes() {
                 </div>
 
                 <div className="px-6 py-3 bg-slate-50 border-t border-slate-100 text-[11px] text-slate-400 text-right">
-                    Para ver el universo completo de datos ({datosMockPreview.length * 42} filas estimadas), descargue el documento en formato Excel o PDF.
+                    Los datos mostrados son ejemplos; la descarga aún no está disponible.
                 </div>
 
             </div>

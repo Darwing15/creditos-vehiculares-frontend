@@ -3,6 +3,7 @@
  * @author DarwinG 
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { uppercaseText } from '../utils/uppercase';
 import type { FormEvent } from 'react';
 import axios from 'axios';
 import { X } from 'lucide-react';
@@ -21,8 +22,10 @@ export type FieldSpec = {
     maxLength?: FieldRule<number>;
     minLength?: FieldRule<number>;
     pattern?: FieldRule<string>;
-    inputMode?: 'numeric' | 'decimal';
+    inputMode?: FieldRule<'numeric' | 'decimal' | 'text'>;
+    hint?: FieldRule<string>;
     normalizeInput?: (value: string, values: FormValues) => string;
+    uppercase?: boolean;
     resetFieldsOnChange?: readonly string[];
     type?: 'text' | 'email' | 'number' | 'amount';
     min?: number;
@@ -71,12 +74,14 @@ export default function CatalogFormDialog({ code, onClose, onSaved, title, modul
         setValues(previous => {
             if (!lookup || lookup.key(previous) !== key)
                 return previous;
-            /* No sobrescribir una corrección escrita mientras la consulta estaba en curso. */
+            /* No sobrescribir una correccion escrita mientras la consulta estaba en curso. */
             const emptyFields = Object.fromEntries(Object.entries(patch)
-                .filter(([name]) => (previous[name] ?? '').trim() === ''));
+                .filter(([name]) => (previous[name] ?? '').trim() === '')
+                .map(([name, value]) => [name, fields.find(field => field.name === name)?.uppercase
+                    ? uppercaseText(value) : value]));
             return { ...previous, ...emptyFields };
         });
-    }, [lookup]);
+    }, [lookup, fields]);
     const enrichment = useFormLookup(lookup, values, allowed && !code && !saving && !blocked, applyLookup);
 
     useEffect(() => {
@@ -152,9 +157,10 @@ export default function CatalogFormDialog({ code, onClose, onSaved, title, modul
         return typeof rule === 'function' ? (rule as (values: FormValues) => T)(values) : rule;
     }
 
-    function changeField(field: FieldSpec, value: string) {
+    function changeField(field: FieldSpec, value: string, composing = false) {
         setValues(previous => {
-            const normalized = field.normalizeInput ? field.normalizeInput(value, previous) : value;
+            const input = field.normalizeInput ? field.normalizeInput(value, previous) : value;
+            const normalized = field.uppercase && !composing ? uppercaseText(input) : input;
             if (normalized === previous[field.name])
                 return previous;
             return {
@@ -190,7 +196,8 @@ export default function CatalogFormDialog({ code, onClose, onSaved, title, modul
                             required={field.required} readOnly={!!code && field.immutable} min={field.min} max={field.max}
                             onValueChange={value => changeField(field, value)} /> : <input id={`${module}-${field.name}`} type={field.type ?? 'text'} value={values[field.name] ?? ''}
                                 readOnly={!!code && field.immutable} required={field.required} maxLength={fieldRule(field.maxLength)} minLength={fieldRule(field.minLength)}
-                                pattern={fieldRule(field.pattern)} inputMode={field.inputMode}
+                                pattern={fieldRule(field.pattern)} inputMode={fieldRule(field.inputMode)}
+                                title={fieldRule(field.hint)}
                                 onPaste={event => {
                                     if (!field.normalizeInput || event.currentTarget.readOnly) return;
                                     event.preventDefault();
@@ -200,7 +207,24 @@ export default function CatalogFormDialog({ code, onClose, onSaved, title, modul
                                     changeField(field, before + event.clipboardData.getData('text') + after);
                                 }}
                                 min={field.min} max={field.max} step={field.step}
-                                onChange={event => changeField(field, event.target.value)}
+                                autoCapitalize={field.uppercase ? 'characters' : undefined}
+                                onCompositionEnd={event => changeField(field, event.currentTarget.value)}
+                                onChange={event => {
+                                    const input = event.currentTarget;
+                                    const composing = (event.nativeEvent as InputEvent).isComposing;
+                                    const original = input.value;
+                                    const start = input.selectionStart;
+                                    const end = input.selectionEnd;
+                                    changeField(field, original, composing);
+                                    if (field.uppercase && !composing && start !== null && end !== null) {
+                                        const updated = uppercaseText(original);
+                                        requestAnimationFrame(() => {
+                                            if (document.activeElement === input && input.value === updated)
+                                                input.setSelectionRange(uppercaseText(original.slice(0, start)).length,
+                                                    uppercaseText(original.slice(0, end)).length);
+                                        });
+                                    }
+                                }}
                                 className="w-full rounded-lg border border-slate-200 px-3 py-2 read-only:bg-slate-100 focus:outline-emerald-600" />}
                     </label>)}
                 </fieldset>

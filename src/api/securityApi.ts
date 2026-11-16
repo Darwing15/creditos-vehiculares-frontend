@@ -54,7 +54,7 @@ export interface AuthUser {
     /** Nombre de sucursal para presentación. */
     branchName: string;
     /** Permisos efectivos de la consulta; el servidor los comprueba en cada operación. */
-    permissions: string[]; 
+    permissions: string[];
 }
 
 /**
@@ -67,7 +67,7 @@ export interface LoginResponse {
     /** Esquema esperado para Authorization; el store rechaza otros valores. */
     tokenType: 'Bearer';
     /** Duración en segundos, 600 en la configuración propuesta; no es un timestamp. */
-    expiresIn: number; 
+    expiresIn: number;
     /** Identificador conservado por compatibilidad con el contrato de login existente. */
     userId: number;
     /** Nombre mostrado al autenticar; /me vuelve a obtener la identidad actual. */
@@ -249,9 +249,35 @@ function resourceApi<Response, Create, Update>(resource: string) {
 }
 
 /** Operaciones de usuarios; los tipos separan contraseña inicial de edición. */
-export const usersApi = resourceApi<
-    UserResponse, CreateUserRequest, UpdateUserRequest
->('users');
+export type UserPage = {
+    items: UserResponse[];
+    page: number;
+    size: number;
+    totalElements: number;
+    totalPages: number
+};
+export type UserFilterOptions = {
+    roles: { id: number; name: string }[];
+    branches: { id: number; name: string }[]
+};
+
+export const usersApi = {
+    ...resourceApi<UserResponse, CreateUserRequest, UpdateUserRequest>('users'),
+    async searchPage(q: string, roleId: number | undefined, branchId: number | undefined,
+        page: number, size: number, signal?: AbortSignal): Promise<UserPage> {
+        return (
+            await api.get<UserPage>('/security/users/page', {
+                params: { q, roleId, branchId, page, size },
+                signal
+            })
+        ).data;
+    },
+    async filterOptions(signal?: AbortSignal): Promise<UserFilterOptions> {
+        return (
+            await api.get<UserFilterOptions>('/security/users/filter-options', { signal })
+        ).data;
+    },
+};
 
 /** Operaciones de sucursales; el DTO de edición excluye code. */
 export const branchesApi = resourceApi<
@@ -313,6 +339,10 @@ export const authApi = {
         return (await api.get<AuthUser>('/auth/me')).data;
     },
 
+    async renew(): Promise<{ token: string; tokenType: string; expiresIn: number }> {
+        return (await api.post<{ token: string; tokenType: string; expiresIn: number }>('/auth/renew')).data;
+    },
+
     /**
      * Solicita el endpoint NUEVO de revocación de todas las sesiones del usuario.
      * @returns Promesa resuelta tras 204; sin cuerpo JSON.
@@ -321,7 +351,7 @@ export const authApi = {
     async logoutAll(): Promise<void> {
         await api.post('/auth/logout-all');
     },
-    
+
     /**
      * Solicita cambio de contraseña de la identidad autenticada.
      * @param currentPassword Contraseña actual para verificar posesión de la cuenta.
