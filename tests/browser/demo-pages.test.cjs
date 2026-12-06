@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-test('maquetas: identificadas, sin operaciones reales y con permisos preservados', async () => {
+test('el menú protege los módulos y la portada conserva los controles disponibles', async () => {
     const dist = path.resolve(__dirname, '../../dist');
     const server = http.createServer((req, res) => {
         const pathname = new URL(req.url, 'http://localhost').pathname;
@@ -71,68 +71,19 @@ test('maquetas: identificadas, sin operaciones reales y con permisos preservados
             return page;
         }
 
-        const page = await login(['customers:read', 'customers:write', 'security:branches:read']);
+        const page = await login(['customers:read', 'customers:write']);
         const notice = () => page.getByRole('note', { name: 'Vista de demostración' });
-        const go = async name => { await page.getByRole('link', { name, exact: true }).click(); await notice().first().waitFor(); };
-        await notice().waitFor();
-        assert.equal(await page.getByRole('button', { name: 'Exportar Reporte' }).isDisabled(), true);
+        await page.getByRole('heading', { name: 'Panel de Control' }).waitFor();
+        assert.equal(await notice().count(), 0);
+        assert.equal(await page.getByRole('button', { name: 'Exportar Reporte' }).count(), 0);
         assert.equal(await page.getByRole('button', { name: 'Notificaciones no disponibles' }).isDisabled(), true);
         assert.equal(await page.getByLabel('Búsqueda global no disponible').isDisabled(), true);
 
-        await page.setViewportSize({ width: 390, height: 844 });
-        await page.waitForTimeout(400); // Espera la transicion de la barra lateral al cambiar el ancho.
-        assert.equal(await notice().isVisible(), true);
-        const mobileNotice = await notice().boundingBox();
-        assert.ok(mobileNotice && mobileNotice.x >= 0 && mobileNotice.x + mobileNotice.width <= 390);
-        assert.equal(await notice().locator('p').evaluate(el => el.scrollWidth <= el.clientWidth), true);
-        if (process.env.ETAPA3_CAPTURA) await page.screenshot({ path: process.env.ETAPA3_CAPTURA });
-        await page.setViewportSize({ width: 1440, height: 900 });
+        assert.equal(await page.getByRole('link', { name: 'Cobranza', exact: true }).count(), 0);
+        assert.equal(await page.getByRole('link', { name: 'Caja', exact: true }).count(), 0);
+        assert.equal(await page.getByRole('link', { name: 'Reportes', exact: true }).count(), 0);
 
-        await go('Cobranza');
-        assert.equal(await page.getByTitle('Registrar Pago de Cuota').first().isDisabled(), true);
-        assert.equal(await page.getByLabel('Enviar recordatorio por WhatsApp').first().isDisabled(), true);
-        assert.equal(await page.getByLabel('Buscar cobranzas no disponible en demostración').isDisabled(), true);
-
-        await go('Caja');
-        assert.equal(await page.getByRole('button', { name: 'Realizar Arqueo y Cerrar' }).isDisabled(), true);
-        await page.getByRole('button', { name: 'Registrar Ingreso' }).click();
-        let modal = page.getByRole('dialog');
-        assert.equal(await modal.getByRole('note', { name: 'Vista de demostración' }).isVisible(), true);
-        assert.equal(await modal.getByRole('button', { name: 'Confirmar Ingreso' }).isDisabled(), true);
-        await modal.getByRole('button', { name: 'Cancelar' }).click();
-        await page.getByRole('button', { name: 'Registrar Egreso' }).click();
-        modal = page.getByRole('dialog');
-        assert.equal(await modal.getByRole('button', { name: 'Confirmar Egreso' }).isDisabled(), true);
-        await modal.getByRole('button', { name: 'Cancelar' }).click();
-        assert.equal(await page.getByTitle('Imprimir Ticket').first().isDisabled(), true);
-
-        await go('Reportes');
-        assert.equal(await page.getByRole('button', { name: 'Procesar Datos del Servidor' }).isDisabled(), true);
-        assert.equal(await page.getByRole('button', { name: 'Exportar Excel (.xlsx)' }).isDisabled(), true);
-        assert.equal(await page.getByText('Filas de ejemplo; no cambian con la selección del reporte.').isVisible(), true);
-        await page.getByTitle('Programar envío automático por correo').first().click();
-        modal = page.getByRole('dialog');
-        assert.equal(await modal.getByRole('note', { name: 'Vista de demostración' }).isVisible(), true);
-        assert.equal(await modal.getByRole('button', { name: 'Activar Tarea Programada' }).isDisabled(), true);
-        await modal.getByRole('button', { name: 'Cancelar' }).click();
-
-        await go('Sucursales');
-        await page.getByRole('button', { name: 'Agregar Sucursal' }).click();
-        modal = page.getByRole('dialog');
-        assert.equal(await modal.getByRole('note', { name: 'Vista de demostración' }).isVisible(), true);
-        assert.equal(await modal.getByRole('button', { name: 'Crear Sede' }).isDisabled(), true);
-        await modal.getByRole('button', { name: 'Cancelar' }).click();
-        await page.getByRole('button', { name: 'Configurar Sede' }).first().click();
-        modal = page.getByRole('dialog');
-        assert.equal(await modal.getByRole('button', { name: 'Actualizar Sede' }).isDisabled(), true);
-        await modal.getByRole('button', { name: 'Cancelar' }).click();
-
-        await go('Configuración');
-        assert.equal(await page.getByRole('button', { name: 'Guardar Cambios' }).isDisabled(), true);
-        await page.getByRole('button', { name: 'APIs e Integraciones' }).click();
-        assert.equal(await page.locator('input[type=password]').first().isDisabled(), true);
-        assert.equal(await page.getByText('Estado no consultado').count(), 3);
-        assert.equal(await page.getByText('Cambios aplicados con éxito').count(), 0);
+        assert.equal(await page.getByRole('link', { name: 'Configuración', exact: true }).count(), 0);
 
         await page.getByRole('link', { name: 'Clientes', exact: true }).click();
         await page.getByRole('heading', { name: 'Gestión de Clientes' }).waitFor();

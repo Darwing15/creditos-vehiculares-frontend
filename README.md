@@ -1,6 +1,6 @@
 # Frontend del Sistema de Créditos Vehiculares
 
-Aplicación React, TypeScript y Vite para operaciones de clientes, vehículos y créditos, con permisos del usuario autenticado.
+Aplicación React, TypeScript y Vite para administrar clientes, inventario, solicitudes, créditos, Cobranza, Caja y reportes. La sesión determina las autoridades disponibles y la sucursal operativa.
 
 ## Ejecución
 
@@ -13,11 +13,21 @@ npm run lint
 
 VITE_API_BASE_URL configura el destino de la API propia; por defecto utiliza /api. El JWT de la sesión se incorpora mediante el transporte autenticado de src/api/http.ts.
 
-## Vistas de demostración
+## Configuración del sistema
 
-Dashboard, Cobranza, Caja, Reportes, Configuración y Sucursales muestran datos de ejemplo. Sus operaciones no están conectadas: los controles sin función y los botones que aparentaban guardar, imprimir o exportar permanecen deshabilitados. Algunos formularios pueden abrirse para revisar el diseño, pero no permiten confirmar operaciones.
+La configuración global requiere `settings:read` para consultar y `settings:write` para guardar. Permite editar la identidad fiscal y el máximo de cuotas de solicitudes nuevas. Las reglas vigentes de interés son informativas. Factiliza muestra el estado local de la consulta de DNI y su credencial se administra en el backend.
 
-La pantalla de Sucursales continúa requiriendo el permiso de lectura existente; el aviso de demostración no sustituye la autorización de la API. El componente de plan de pagos de ejemplo también identifica expresamente sus cuotas ficticias. Clientes, Inventario, Solicitudes de crédito y Usuarios usan sus integraciones existentes.
+## Dashboard
+
+El panel consulta los indicadores y el historial de pagos de la sucursal autenticada. Las ventas y los créditos requieren `credit-applications:read`. Los ingresos, la mora y el historial requieren `payments:read`. El gráfico muestra seis meses en la moneda seleccionada y el CSV incluye los indicadores autorizados y los tres pagos recientes. La fecha comercial se calcula en hora de Lima.
+
+## Caja chica
+
+Caja muestra las 20 sesiones más recientes de la sucursal autenticada, con movimientos paginados y arqueos de cierre. Requiere `cash:read` para consultar y `cash:write` para abrir, registrar ingresos o egresos en efectivo y cerrar. El arqueo compara el monto contado con el efectivo esperado de la sesión. Los pagos en efectivo de Cobranza ingresan a la sesión abierta de la sucursal.
+
+## Cobranza
+
+Cobranza muestra cuotas vencidas y cuotas que vencen hoy, con búsqueda, tramos de atraso e indicadores por moneda. Requiere `payments:read` para consultar y `payments:write` para registrar pagos. Las transferencias se registran con el número de operación en la moneda del crédito. Yape está disponible para cuotas en soles y requiere el número de operación.
 
 ## Alta de clientes y consulta DNI
 
@@ -49,7 +59,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-También se puede utilizar un Chrome instalado: `CHROME_PATH=/usr/bin/google-chrome npm run test:browser`. Estas pruebas compilan apuntando a `/api`, interceptan las solicitudes con datos simulados, bloquean conexiones externas y no consumen la API ni la cuota de identidad reales. Comprueban el registro CE/DNI y la simulación de crédito, incluyendo respuestas antiguas. El comando de navegador es separado de `check` porque necesita un navegador instalado. Si falla la instalación de Chromium por dependencias del sistema, sigue el diagnóstico de Playwright para tu distribución.
+También se puede utilizar Chrome instalado con `CHROME_PATH=/usr/bin/google-chrome npm run test:browser`. Estas pruebas compilan apuntando a `/api`, interceptan solicitudes con datos simulados y bloquean conexiones externas. Cubren los catálogos, el registro CE/DNI, el flujo de solicitudes y cronogramas, Cobranza, Caja, Dashboard, Reportes y Configuración. El comando de navegador se ejecuta por separado de `check` y requiere Chromium o Chrome.
 
 La documentación técnica de backend se encuentra en docs/customers/factiliza-dni.md de su repositorio; describe contrato completo, presupuesto local, persistencia y conservación. Mantener esa referencia como fuente de parámetros para evitar valores divergentes entre README.
 
@@ -68,3 +78,11 @@ Los selectores de clientes y vehículos disponibles consultan páginas del servi
 ## Solicitudes paginadas
 
 La pantalla consulta `/credit-applications/page` y muestra nombres solo si el servidor los entrega según los permisos. La documentación del contrato está en `docs/credit/solicitudes-listado-paginado.md` del backend.
+
+## Resolución y formalización
+
+La pantalla consulta el nombre actual del responsable de la resolución. La propuesta de una solicitud aprobada muestra importes de capital e interés sin fechas. Para formalizar en el piloto, el operador declara la firma e ingresa la fecha y hora de firma y el primer vencimiento. La confirmación guarda el crédito y el cronograma e identifica el vehículo como vendido. El cronograma del crédito guardado se imprime desde el navegador. El calendario de feriados, las ventanas del primer vencimiento y la mora provisional siguen sujetos a validación. El backend documenta el contrato en `docs/credit/formalizacion-propuesta.md`.
+
+## Reportes operativos
+
+La pantalla presenta Colocación de Créditos, Mora y Carteras y Eficiencia de Asesores con fechas y permisos propios de cada reporte. La tabla se pagina en el servidor. Las descargas XLSX y PDF se generan al solicitarlas y usan la sucursal autenticada. El contrato está en `docs/reports/operativos.md` del backend.

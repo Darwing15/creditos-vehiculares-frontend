@@ -1,233 +1,226 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Building, FileText, Key, Percent, Save } from 'lucide-react';
+import { apiErrorMessage } from '../api/http';
+import { settingsApi, type CompanySettings, type CreditPolicy, type Integrations } from '../api/settingsApi';
+import ContractTemplatesPanel from '../components/ContractTemplatesPanel';
+import { useAuthStore } from '../stores/authStore';
 import { uppercaseUncontrolled } from '../utils/uppercase';
-import {
-    Building,
-    Percent,
-    Key,
-    Save,
-    ShieldCheck,
-    Globe,
-    CreditCard,
-    Smartphone,
-    Cpu
-} from 'lucide-react';
 
+const sections = [
+    { id: 'empresa', label: 'Datos de la Empresa', icon: Building },
+    { id: 'creditos', label: 'Políticas de Crédito', icon: Percent },
+    { id: 'contratos', label: 'Plantillas de contrato', icon: FileText },
+    { id: 'integraciones', label: 'APIs e Integraciones', icon: Key },
+] as const;
+type Section = typeof sections[number]['id'];
+
+const field = 'mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-normal text-slate-900';
+const label = 'block text-sm font-medium text-slate-700';
+const rate = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const amount = new Intl.NumberFormat('es-PE');
+
+type LoadState =
+    | { revision: number; company: CompanySettings; policy: CreditPolicy; integrations: Integrations }
+    | { revision: number; error: string };
+
+/**
+ * Consulta los ajustes vigentes y permite editarlos con el permiso de escritura.
+ * @author DarwinG
+ */
 export default function Configuracion() {
-    const [activeTab, setActiveTab] = useState<'empresa' | 'creditos' | 'integraciones'>('empresa');
+    const session = useAuthStore(state => state.user);
+    return session ? <SettingsPanel key={session.id} canWrite={session.permissions.includes('settings:write')} /> : null;
+}
+
+function SettingsPanel({ canWrite }: { canWrite: boolean }) {
+    const [section, setSection] = useState<Section>('empresa');
+    const [revision, setRevision] = useState(0);
+    const [result, setResult] = useState<LoadState | null>(null);
+    const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+    const [saving, setSaving] = useState(false);
+    const writing = useRef(false);
+    const loaded = result?.revision === revision ? result : null;
+
+    useEffect(() => {
+        const controller = new AbortController();
+        const signal = controller.signal;
+        Promise.all([settingsApi.company(signal), settingsApi.policy(signal), settingsApi.integrations(signal)])
+            .then(([company, policy, integrations]) => {
+                if (!signal.aborted) setResult({ revision, company, policy, integrations });
+            })
+            .catch((reason: unknown) => {
+                if (!signal.aborted) setResult({ revision, error: apiErrorMessage(reason) });
+            });
+        return () => controller.abort();
+    }, [revision]);
+
+    function reload() {
+        setNotice(null);
+        setRevision(value => value + 1);
+    }
+
+    async function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (!canWrite || writing.current || !loaded || 'error' in loaded || section === 'integraciones' || section === 'contratos') return;
+        const fields = new FormData(event.currentTarget);
+        writing.current = true;
+        setSaving(true);
+        setNotice(null);
+        try {
+            if (section === 'empresa') {
+                const company = await settingsApi.updateCompany({
+                    version: loaded.company.version,
+                    legalName: String(fields.get('legalName') ?? '').trim(),
+                    taxId: String(fields.get('taxId') ?? '').trim(),
+                    fiscalAddress: String(fields.get('fiscalAddress') ?? '').trim(),
+                });
+                setResult({ ...loaded, company });
+            } else {
+                const policy = await settingsApi.updatePolicy({
+                    version: loaded.policy.version,
+                    maxInstallments: Number(fields.get('maxInstallments')),
+                });
+                setResult({ ...loaded, policy });
+            }
+            setNotice({ text: 'Cambios guardados.', error: false });
+        } catch (reason) {
+            setNotice({ text: apiErrorMessage(reason), error: true });
+        } finally {
+            writing.current = false;
+            setSaving(false);
+        }
+    }
 
     return (
-        <div className="p-6 space-y-6 max-w-5xl">
-
-            {/* Encabezado */}
-            <div>
-                <h1 className="text-2xl font-bold text-slate-800">Configuración del Sistema</h1>
-                <p className="text-slate-500">Parámetros globales, políticas crediticias y llaves de cifrado de APIs externas</p>
-            </div>
-
-            <div className="flex flex-col md:flex-row gap-6 items-start">
-
-                {/* Navegación de Tabs Lateral (Sidebar Interno) */}
-                <div className="w-full md:w-64 bg-white border border-slate-200 rounded-xl p-2 shadow-sm space-y-1 flex-shrink-0">
-                    <button
-                        onClick={() => setActiveTab('empresa')}
-                        className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeTab === 'empresa'
-                            ? 'bg-indigo-50 text-indigo-700'
-                            : 'text-slate-600 hover:bg-slate-50'
-                            }`}
-                    >
-                        <Building size={18} />
-                        Datos de la Empresa
-                    </button>
-
-                    <button
-                        onClick={() => setActiveTab('creditos')}
-                        className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeTab === 'creditos'
-                            ? 'bg-indigo-50 text-indigo-700'
-                            : 'text-slate-600 hover:bg-slate-50'
-                            }`}
-                    >
-                        <Percent size={18} />
-                        Políticas de Crédito
-                    </button>
-
-                    <button
-                        onClick={() => setActiveTab('integraciones')}
-                        className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${activeTab === 'integraciones'
-                            ? 'bg-indigo-50 text-indigo-700'
-                            : 'text-slate-600 hover:bg-slate-50'
-                            }`}
-                    >
-                        <Key size={18} />
-                        APIs e Integraciones
-                    </button>
-                </div>
-
-                {/* Contenedor Dinámico de Formularios */}
-                <div className="flex-1 w-full bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-                    <form onSubmit={event => event.preventDefault()}>
-                        <fieldset disabled aria-label="Configuración de ejemplo">
-
-                            <div className="p-6">
-
-                                {/* TAB 1: DATOS DE LA EMPRESA */}
-                                {activeTab === 'empresa' && (
-                                    <div className="space-y-4 animate-in fade-in duration-150">
-                                        <div>
-                                            <h3 className="text-base font-bold text-slate-800">Identidad Corporativa</h3>
-                                            <p className="text-xs text-slate-400">Información fiscal utilizada en las plantillas de contratos y comprobantes de pago.</p>
-                                        </div>
-
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                            <div className="space-y-1.5">
-                                                <label className="text-xs font-semibold text-slate-600">Razón Social</label>
-                                                <input type="text" autoCapitalize="characters" onInput={uppercaseUncontrolled} onCompositionEnd={uppercaseUncontrolled} defaultValue="Inversiones Sotomayor S.A.C." required className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 bg-white" />
-                                            </div>
-                                            <div className="space-y-1.5">
-                                                <label className="text-xs font-semibold text-slate-600">Número de RUC</label>
-                                                <input type="text" maxLength={11} defaultValue="20601234567" required className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm font-mono outline-none focus:ring-2 focus:ring-indigo-500 bg-white" />
-                                            </div>
-                                            <div className="col-span-1 sm:col-span-2 space-y-1.5">
-                                                <label className="text-xs font-semibold text-slate-600">Dirección Fiscal Principal</label>
-                                                <input type="text" autoCapitalize="characters" onInput={uppercaseUncontrolled} onCompositionEnd={uppercaseUncontrolled} defaultValue="Av. Ricardo Palma 202, Tocache" required className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500 bg-white" />
-                                            </div>
-                                            <div className="space-y-1.5">
-                                                <label className="text-xs font-semibold text-slate-600">Moneda por Defecto</label>
-                                                <select className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white outline-none focus:ring-2 focus:ring-indigo-500">
-                                                    <option value="PEN">Soles Peruanos (S/)</option>
-                                                    <option value="USD">Dólares Americanos ($)</option>
-                                                </select>
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-
-                                {/* TAB 2: POLÍTICAS DE CRÉDITO */}
-                                {activeTab === 'creditos' && (
-                                    <div className="space-y-5 animate-in fade-in duration-150">
-                                        <div>
-                                            <h3 className="text-base font-bold text-slate-800">Reglas Financieras del Simulador</h3>
-                                            <p className="text-xs text-slate-400">Establece topes y porcentajes de riesgo automáticos para las solicitudes.</p>
-                                        </div>
-
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                                            {/* Tasa Nominal / Efectiva */}
-                                            <div className="space-y-1.5">
-                                                <label className="text-xs font-semibold text-slate-600">Tasa Efectiva Anual Base (TEA %)</label>
-                                                <div className="relative">
-                                                    <input type="number" step="0.01" defaultValue="42.50" required className="w-full pr-8 pl-3 py-2 border border-slate-200 rounded-lg text-sm font-mono outline-none focus:ring-2 focus:ring-indigo-500 bg-white" />
-                                                    <span className="absolute right-3 top-2.5 text-xs text-slate-400 font-bold">%</span>
-                                                </div>
-                                            </div>
-
-                                            {/* Penalidad por Mora */}
-                                            <div className="space-y-1.5">
-                                                <label className="text-xs font-semibold text-slate-600">Tasa de Interés Moratorio Diario (TIM %)</label>
-                                                <div className="relative">
-                                                    <input type="number" step="0.01" defaultValue="0.12" required className="w-full pr-8 pl-3 py-2 border border-slate-200 rounded-lg text-sm font-mono outline-none focus:ring-2 focus:ring-indigo-500 bg-white" />
-                                                    <span className="absolute right-3 top-2.5 text-xs text-slate-400 font-bold">%</span>
-                                                </div>
-                                            </div>
-
-                                            {/* Cuota inicial minima */}
-                                            <div className="space-y-1.5">
-                                                <label className="text-xs font-semibold text-slate-600">Cuota Inicial Mínima Sugerida</label>
-                                                <div className="relative">
-                                                    <input type="number" defaultValue="15" required className="w-full pr-8 pl-3 py-2 border border-slate-200 rounded-lg text-sm font-mono outline-none focus:ring-2 focus:ring-indigo-500 bg-white" />
-                                                    <span className="absolute right-3 top-2.5 text-xs text-slate-400 font-bold">%</span>
-                                                </div>
-                                            </div>
-
-                                            {/* Plazo maximo */}
-                                            <div className="space-y-1.5">
-                                                <label className="text-xs font-semibold text-slate-600">Plazo Máximo de Financiamiento</label>
-                                                <select className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white outline-none focus:ring-2 focus:ring-indigo-500">
-                                                    <option value="24">24 meses (2 años)</option>
-                                                    <option value="36">36 meses (3 años)</option>
-                                                    <option value="48">48 meses (4 años)</option>
-                                                </select>
-                                            </div>
-                                        </div>
-
-                                        {/* Alerta de Politicas */}
-                                        <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg flex gap-2 text-xs text-amber-800">
-                                            <ShieldCheck size={16} className="text-amber-600 flex-shrink-0 mt-0.5" />
-                                            <span>Estos valores son ilustrativos y no modifican las reglas de las simulaciones.</span>
-                                        </div>
-                                    </div>
-                                )}
-
-                                {/* TAB 3: APIS E INTEGRACIONES */}
-                                {activeTab === 'integraciones' && (
-                                    <div className="space-y-4 animate-in fade-in duration-150">
-                                        <div>
-                                            <h3 className="text-base font-bold text-slate-800">Conexiones de Servicios de Terceros</h3>
-                                            <p className="text-xs text-slate-400">Tokens de autenticación para automatizar la consulta de datos de clientes.</p>
-                                        </div>
-
-                                        <div className="space-y-4">
-                                            {/* Central de Riesgo - Equifax */}
-                                            <div className="p-4 border border-slate-100 bg-slate-50/50 rounded-xl space-y-3">
-                                                <div className="flex items-center justify-between">
-                                                    <div className="flex items-center gap-2">
-                                                        <CreditCard size={16} className="text-indigo-600" />
-                                                        <span className="text-xs font-bold text-slate-700">Central de Riesgo (Sentinel / Equifax)</span>
-                                                    </div>
-                                                    <span className="px-1.5 py-0.5 bg-slate-100 text-slate-600 font-semibold rounded text-[10px]">Estado no consultado</span>
-                                                </div>
-                                                <input type="password" placeholder="••••••••••••••••••••••••••••••••" className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-mono outline-none focus:ring-2 focus:ring-indigo-500 bg-white" />
-                                            </div>
-
-                                            {/* Validación de Identidad DNI */}
-                                            <div className="p-4 border border-slate-100 bg-slate-50/50 rounded-xl space-y-3">
-                                                <div className="flex items-center justify-between">
-                                                    <div className="flex items-center gap-2">
-                                                        <Globe size={16} className="text-blue-600" />
-                                                        <span className="text-xs font-bold text-slate-700">Servicio de Consulta DNI/RUC (Reniec API)</span>
-                                                    </div>
-                                                    <span className="px-1.5 py-0.5 bg-slate-100 text-slate-600 font-semibold rounded text-[10px]">Estado no consultado</span>
-                                                </div>
-                                                <input type="password" placeholder="••••••••••••••••••••••••••••••••" className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-mono outline-none focus:ring-2 focus:ring-indigo-500 bg-white" />
-                                            </div>
-
-                                            {/* Pasarela de Mensajería SMS */}
-                                            <div className="p-4 border border-slate-100 bg-slate-50/50 rounded-xl space-y-3">
-                                                <div className="flex items-center justify-between">
-                                                    <div className="flex items-center gap-2">
-                                                        <Smartphone size={16} className="text-amber-600" />
-                                                        <span className="text-xs font-bold text-slate-700">Pasarela SMS (Alertas de cuotas vencidas)</span>
-                                                    </div>
-                                                    <span className="px-1.5 py-0.5 bg-slate-100 text-slate-600 font-semibold rounded text-[10px]">Estado no consultado</span>
-                                                </div>
-                                                <input type="text" placeholder="Ingresar API Key de Twilio o Infobip" className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-indigo-500 bg-white" />
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-
+        <div className="max-w-5xl space-y-6 p-4 sm:p-6">
+            <h1 className="text-2xl font-bold text-slate-800">Configuración del Sistema</h1>
+            <div className="flex flex-col items-start gap-6 md:flex-row">
+                <nav aria-label="Secciones de configuración" className="w-full shrink-0 space-y-1 rounded-xl border border-slate-200 bg-white p-2 shadow-sm md:w-64">
+                    {sections.map(({ id, label, icon: Icon }) => (
+                        <button key={id} type="button" aria-current={id === section ? 'true' : undefined}
+                            disabled={saving} onClick={() => { setSection(id); setNotice(null); }}
+                            className={`flex w-full items-center gap-3 rounded-lg px-4 py-2.5 text-left text-sm font-medium ${id === section ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-50'}`}>
+                            <Icon size={18} aria-hidden="true" /> {label}
+                        </button>
+                    ))}
+                </nav>
+                <div className="w-full min-w-0 flex-1 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                    {section === 'contratos' ? <ContractTemplatesPanel canWrite={canWrite} /> : <>
+                        {!loaded && <p role="status" className="p-6 text-sm text-slate-600">Cargando configuración…</p>}
+                        {loaded && 'error' in loaded && (
+                            <div className="space-y-3 p-6 text-sm">
+                                <p role="alert" className="text-rose-700">{loaded.error}</p>
+                                <button type="button" onClick={reload} className="rounded border px-3 py-2">Reintentar</button>
                             </div>
-
-                            {/* Footer con Botón de Guardado y Confirmación Visual */}
-                            <div className="px-6 py-4 border-t border-slate-100 bg-slate-50 flex flex-col sm:flex-row justify-between items-center gap-3">
-                                <div className="flex items-center gap-2 text-slate-400 text-xs">
-                                    <Cpu size={14} />
-                                    <span>Configuración de ejemplo</span>
-                                </div>
-
-                                <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
-                                    <button
-                                        type="submit"
-                                        className="w-full sm:w-auto bg-slate-800 text-white text-sm font-medium py-2 px-4 rounded-lg flex items-center justify-center gap-2 shadow-sm opacity-50 cursor-not-allowed"
-                                    >
-                                        <Save size={16} /> Guardar Cambios
-                                    </button>
-                                </div>
-                            </div>
-                        </fieldset>
-                    </form>
+                        )}
+                        {loaded && !('error' in loaded) && (
+                            <form onSubmit={submit}>
+                                <fieldset disabled={saving || !canWrite} className="min-w-0 space-y-5 p-6">
+                                    {section === 'empresa' && <CompanyFields key={loaded.company.version} company={loaded.company} />}
+                                    {section === 'creditos' && <PolicyFields key={loaded.policy.version} policy={loaded.policy} />}
+                                    {section === 'integraciones' && <IntegrationStatus integrations={loaded.integrations} />}
+                                </fieldset>
+                                {section !== 'integraciones' && (
+                                    <div className="space-y-3 border-t border-slate-100 bg-slate-50 px-6 py-4">
+                                        {notice && <p role={notice.error ? 'alert' : 'status'}
+                                            className={`text-sm ${notice.error ? 'text-rose-700' : 'text-emerald-800'}`}>{notice.text}</p>}
+                                        {canWrite && <div className="flex flex-wrap justify-end gap-3">
+                                            <button type="button" disabled={saving} onClick={reload}
+                                                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm">Recargar</button>
+                                            <button type="submit" disabled={saving}
+                                                className="flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
+                                                <Save size={16} aria-hidden="true" /> {saving ? 'Guardando…' : 'Guardar cambios'}
+                                            </button>
+                                        </div>}
+                                    </div>
+                                )}
+                            </form>
+                        )}
+                    </>}
                 </div>
-
             </div>
-
         </div>
     );
+}
+
+function CompanyFields({ company }: { company: CompanySettings }) {
+    return <>
+        <h2 className="font-bold text-slate-800">Identidad corporativa</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+            <label className={label}>Razón social
+                <input name="legalName" defaultValue={company.legalName} maxLength={180} required
+                    onInput={uppercaseUncontrolled} onCompositionEnd={uppercaseUncontrolled} className={field} />
+            </label>
+            <label className={label}>Número de RUC
+                <input name="taxId" defaultValue={company.taxId} inputMode="numeric" maxLength={11}
+                    pattern="[0-9]{11}" required className={field} />
+            </label>
+            <label className={`${label} sm:col-span-2`}>Dirección fiscal
+                <input name="fiscalAddress" defaultValue={company.fiscalAddress} maxLength={250} required
+                    onInput={uppercaseUncontrolled} onCompositionEnd={uppercaseUncontrolled} className={field} />
+            </label>
+            <div className={label}>Moneda del catálogo de vehículos
+                <p className="mt-1 font-normal">Soles peruanos (PEN)</p>
+            </div>
+        </div>
+    </>;
+}
+
+function PolicyFields({ policy }: { policy: CreditPolicy }) {
+    const formatBand = (upper: number | null, index: number) => {
+        const lower = index === 0 ? 0 : policy.rateBands[index - 1].upperExclusive ?? 0;
+        return upper === null ? `Desde ${amount.format(lower)}`
+            : `${amount.format(lower)} a menos de ${amount.format(upper)}`;
+    };
+
+    return <>
+        <h2 className="font-bold text-slate-800">Reglas financieras</h2>
+        <label className={`${label} max-w-xs`}>Plazo máximo para nuevas solicitudes
+            <select name="maxInstallments" defaultValue={policy.maxInstallments} className={field}>
+                {Array.from({ length: 12 }, (_, index) => index + 1).map(term => (
+                    <option key={term} value={term}>{term} {term === 1 ? 'mes' : 'meses'}</option>
+                ))}
+            </select>
+        </label>
+        <p className="text-sm text-slate-700">La cuota inicial puede ser cero y debe ser menor que el precio de venta.</p>
+        <p className="text-sm text-slate-700">Hasta {policy.interestFreeInstallments} cuotas sin interés compensatorio, dentro del plazo permitido.</p>
+        <p className="text-sm text-slate-700">La formalización usa una tasa moratoria provisional de <strong>{rate.format(policy.dailyMoratoryRate)} % diario</strong>.</p>
+        <table className="w-full text-left text-sm text-slate-700">
+            <thead className="border-b border-slate-200">
+                <tr><th scope="col" className="py-2">Monto financiado</th><th scope="col" className="py-2 text-right">Tasa mensual</th></tr>
+            </thead>
+            <tbody>
+                {policy.rateBands.map(({ upperExclusive, monthlyRate }, index) => (
+                    <tr key={upperExclusive ?? 'open'} className="border-b border-slate-100">
+                        <td className="py-2">{formatBand(upperExclusive, index)}</td>
+                        <td className="py-2 text-right">{rate.format(monthlyRate)} %</td>
+                    </tr>
+                ))}
+            </tbody>
+        </table>
+    </>;
+}
+
+function IntegrationStatus({ integrations }: { integrations: Integrations }) {
+    return <>
+        <h2 className="font-bold text-slate-800">Conexiones de servicios de terceros</h2>
+        <dl className="space-y-3 text-sm">
+            <Integration name="Factiliza · Consulta DNI"
+                state={integrations.factilizaEnabled ? 'Consultas externas habilitadas' : 'Consultas externas deshabilitadas'}>
+                La credencial se administra en la configuración privada del servidor. El estado refleja el ajuste local.
+            </Integration>
+            <Integration name="Central de riesgo" state="Pendiente de integración" />
+            <Integration name="SMS" state="Pendiente de integración" />
+        </dl>
+    </>;
+}
+
+function Integration({ name, state, children }: { name: string; state: string; children?: ReactNode }) {
+    return <div className="rounded-lg border border-slate-100 bg-slate-50 p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-1">
+            <dt className="font-medium text-slate-800">{name}</dt>
+            <dd className="text-slate-700">{state}</dd>
+        </div>
+        {children && <dd className="mt-2 text-slate-600">{children}</dd>}
+    </div>;
 }

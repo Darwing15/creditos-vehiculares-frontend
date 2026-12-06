@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { uppercaseUncontrolled } from '../utils/uppercase';
-import { X, UserPlus, Key } from 'lucide-react';
+import { X, UserPlus, Key, Eye, EyeOff } from 'lucide-react';
 import { apiErrorMessage } from '../api/http';
 import { branchesApi, rolesApi } from '../api/securityApi';
 import type {
@@ -47,6 +47,7 @@ export default function ModalNuevoUsuario({
     const [catalogLoading, setCatalogLoading] = useState(true);
     const [catalogError, setCatalogError] = useState<string | null>(null);
     const [validationError, setValidationError] = useState<string | null>(null);
+    const [showPassword, setShowPassword] = useState(false);
     const [selectedRoleId, setSelectedRoleId] = useState(usuario ? String(usuario.roleId) : '');
     const [selectedBranchId, setSelectedBranchId] = useState(usuario ? String(usuario.branchId) : '');
 
@@ -215,18 +216,31 @@ export default function ModalNuevoUsuario({
                                 <label htmlFor="usuario-password" className="text-xs font-semibold">
                                     Contraseña inicial
                                 </label>
-                                <input
-                                    id="usuario-password"
-                                    name="password"
-                                    type="password"
-                                    required
-                                    minLength={15}
-                                    maxLength={72}
-                                    autoComplete="new-password"
-                                    disabled={saving}
-                                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                                />
-                                <p className="text-xs text-slate-500">Entre 15 y 72 caracteres; máximo 72 bytes UTF-8.</p>
+                                <div className="relative">
+                                    <input
+                                        id="usuario-password"
+                                        name="password"
+                                        type={showPassword ? 'text' : 'password'}
+                                        required
+                                        minLength={15}
+                                        maxLength={72}
+                                        autoComplete="new-password"
+                                        aria-describedby="usuario-password-help"
+                                        disabled={saving}
+                                        className="w-full rounded-lg border border-slate-200 py-2 pl-3 pr-11 text-sm"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPassword(value => !value)}
+                                        aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                                        aria-controls="usuario-password"
+                                        disabled={saving}
+                                        className="absolute inset-y-0 right-0 flex items-center rounded-r-lg px-3 text-slate-500 hover:text-emerald-700 focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:opacity-50"
+                                    >
+                                        {showPassword ? <Eye size={18} aria-hidden="true" /> : <EyeOff size={18} aria-hidden="true" />}
+                                    </button>
+                                </div>
+                                <p id="usuario-password-help" className="text-xs text-slate-500">Entre 15 y 72 caracteres; máximo 72 bytes UTF-8.</p>
                             </section>
                         )}
 

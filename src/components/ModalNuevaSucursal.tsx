@@ -1,181 +1,176 @@
-import { X, Store, MapPin, Phone, User, Hash } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import axios from 'axios';
+import { X } from 'lucide-react';
+import { apiErrorMessage } from '../api/http';
+import { branchesApi } from '../api/securityApi';
+import type { AuthUser, BranchResponse, UpdateBranchRequest, UserResponse } from '../api/securityApi';
+import { useAuthStore } from '../stores/authStore';
 import { uppercaseUncontrolled } from '../utils/uppercase';
-import { DemoNotice } from './DemoNotice';
 
-export interface SucursalDemo {
-    id: number;
-    codigo: string;
-    nombre: string;
-    direccion: string;
-    telefono: string;
-    encargado: string;
-    cajaActual: string;
-    estado: string;
+type BranchUser = Pick<UserResponse, 'id' | 'fullName' | 'branchId' | 'active'>;
+
+interface Props {
+    session: AuthUser;
+    branch: BranchResponse | null;
+    staff: readonly BranchUser[] | undefined;
+    staffLoading: boolean;
+    onClose: (refresh: boolean) => void;
+    onSaved: (message: string) => void;
 }
 
-interface ModalSucursalProps {
-    isOpen: boolean;
-    onClose: () => void;
-    sucursal: SucursalDemo | null;
-}
+const inputStyle = 'w-full rounded-lg border border-slate-200 px-3 py-2 read-only:bg-slate-100 focus:outline-emerald-600';
+const fields = [
+    { name: 'code', label: 'Código de sucursal', maxLength: 20, type: 'text', required: true, uppercase: true },
+    { name: 'name', label: 'Nombre de la sucursal', maxLength: 100, type: 'text', required: true, uppercase: true },
+    { name: 'address', label: 'Dirección', maxLength: 255, type: 'text', required: true, uppercase: true },
+    { name: 'phone', label: 'Teléfono', maxLength: 20, type: 'tel', required: false, uppercase: false },
+    { name: 'email', label: 'Correo electrónico', maxLength: 120, type: 'email', required: false, uppercase: false },
+] as const;
 
-export default function ModalNuevaSucursal({ isOpen, onClose, sucursal }: ModalSucursalProps) {
-    if (!isOpen) return null;
+export default function ModalNuevaSucursal({ session, branch, staff, staffLoading, onClose, onSaved }: Props) {
+    const dialog = useRef<HTMLDialogElement>(null);
+    const writing = useRef(false);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState('');
+    const [refreshRequired, setRefreshRequired] = useState(false);
+    const managerId = branch?.managerId ?? null;
+    const candidates = staff?.filter(user => user.active && user.branchId === branch?.id)
+        .sort((a, b) => a.fullName.localeCompare(b.fullName, 'es'));
 
-    const isEdit = !!sucursal;
+    useEffect(() => {
+        const element = dialog.current;
+        const previousFocus = document.activeElement;
+        element?.showModal();
+        return () => {
+            element?.close();
+            if (previousFocus instanceof HTMLElement && previousFocus.isConnected)
+                previousFocus.focus();
+        };
+    }, []);
+
+    function close() {
+        if (!writing.current) onClose(refreshRequired);
+    }
+
+    async function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (writing.current || refreshRequired || useAuthStore.getState().user !== session) return;
+
+        const form = new FormData(event.currentTarget);
+        const value = (field: string) => String(form.get(field) ?? '').trim();
+        const code = value('code');
+        const name = value('name');
+        const address = value('address');
+        if ((!branch && !code) || !name || !address) {
+            setError('Ingresa el código, el nombre y la dirección de la sucursal.');
+            return;
+        }
+
+        const enteredManager = value('managerId');
+        const selectedManager = enteredManager ? Number(enteredManager) : null;
+        if (selectedManager !== null && (!Number.isSafeInteger(selectedManager) || selectedManager <= 0)) {
+            setError('Ingresa un ID válido para el responsable.');
+            return;
+        }
+
+        const profile: UpdateBranchRequest = {
+            name,
+            address,
+            phone: value('phone') || null,
+            email: value('email') || null,
+            managerId: branch && staffLoading ? managerId : selectedManager,
+        };
+
+        writing.current = true;
+        setSaving(true);
+        setError('');
+        try {
+            if (branch) await branchesApi.update(branch.id, profile);
+            else await branchesApi.create({ ...profile, code, managerId: null });
+
+            if (useAuthStore.getState().user === session)
+                onSaved(branch ? 'Sucursal actualizada.' : 'Sucursal registrada.');
+        } catch (failure) {
+            if (useAuthStore.getState().user !== session) return;
+            const response = axios.isAxiosError(failure) ? failure.response : undefined;
+            const uncertain = !response || response.status === 408 || response.status >= 500;
+            setRefreshRequired(uncertain);
+            setError(uncertain
+                ? 'No se pudo confirmar si se guardaron los cambios. Cierra el formulario y revisa el listado actualizado antes de volver a guardar.'
+                : apiErrorMessage(failure));
+        } finally {
+            writing.current = false;
+            setSaving(false);
+        }
+    }
 
     return (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-            {/* Contenedor con Scroll Interno Seguro */}
-            <div role="dialog" aria-labelledby="sucursal-demo-title" className="bg-white rounded-xl shadow-xl w-full max-w-lg border border-slate-200 flex flex-col max-h-[90vh] overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <dialog ref={dialog} aria-labelledby="sucursal-title"
+            onCancel={event => { event.preventDefault(); close(); }}
+            className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg rounded-xl bg-white p-0 shadow-xl backdrop:bg-slate-900/50">
+            <header className="flex items-center justify-between gap-3 border-b border-slate-200 p-5">
+                <h2 id="sucursal-title" className="break-words text-lg font-bold text-slate-800">
+                    {branch ? `Configurar ${branch.name}` : 'Registrar nueva sucursal'}
+                </h2>
+                <button type="button" aria-label="Cerrar formulario" disabled={saving} onClick={close}
+                    className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50"><X size={20} /></button>
+            </header>
 
-                {/* Cabecera */}
-                <div className="flex justify-between items-center px-6 py-4 border-b border-slate-100 bg-slate-50 flex-shrink-0">
-                    <div className="flex items-center gap-2">
-                        <Store className="text-emerald-600" size={20} />
-                        <h2 id="sucursal-demo-title" className="text-lg font-bold text-slate-800">
-                            {isEdit ? `Modificar Sede: ${sucursal.nombre}` : 'Registrar Nueva Sucursal'}
-                        </h2>
-                    </div>
-                    <button onClick={onClose} className="text-slate-400 hover:text-slate-600 transition-colors">
-                        <X size={20} />
-                    </button>
-                </div>
-
-                {/* Formulario */}
-                <form className="flex flex-col flex-1 overflow-hidden" onSubmit={(e) => e.preventDefault()}>
-
-                    {/* Cuerpo con Scroll Tecnico */}
-                    <div className="p-6 space-y-5 overflow-y-auto flex-1 bg-white">
-                        <DemoNotice />
-
-                        {/* Seccion 1: Identificacion de la Sede */}
-                        <div className="space-y-4">
-                            <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">1. Identificación Comercial</h3>
-
-                            <div className="grid grid-cols-3 gap-4">
-                                <div className="col-span-2 space-y-1.5">
-                                    <label className="text-xs font-semibold text-slate-600">Nombre de la Sucursal</label>
-                                    <input
-                                        type="text"
-                                        required
-                                        defaultValue={sucursal?.nombre || ''}
-                                        autoCapitalize="characters" onInput={uppercaseUncontrolled} onCompositionEnd={uppercaseUncontrolled}
-                                        placeholder="Ej: Sucursal Progreso"
-                                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
-                                    />
-                                </div>
-                                <div className="space-y-1.5">
-                                    <label className="text-xs font-semibold text-slate-600 flex items-center gap-1">
-                                        <Hash size={12} /> Prefijo/Código
-                                    </label>
-                                    <input
-                                        type="text"
-                                        required
-                                        maxLength={4}
-                                        defaultValue={sucursal?.codigo || ''}
-                                        autoCapitalize="characters" onInput={uppercaseUncontrolled} onCompositionEnd={uppercaseUncontrolled}
-                                        placeholder="Ej: PRO1"
-                                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-emerald-500 bg-white font-mono uppercase text-center"
-                                    />
-                                </div>
-                            </div>
-                        </div>
-
-                        <hr className="border-slate-100" />
-
-                        {/* Seccion 2: Ubicacion y Contacto */}
-                        <div className="space-y-4">
-                            <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">2. Ubicación y Contacto</h3>
-
-                            <div className="space-y-1.5">
-                                <label className="text-xs font-semibold text-slate-600 flex items-center gap-1">
-                                    <MapPin size={13} className="text-slate-400" /> Dirección Fiscal/Física
-                                </label>
-                                <input
-                                    type="text"
-                                    required
-                                    defaultValue={sucursal?.direccion || ''}
-                                    autoCapitalize="characters" onInput={uppercaseUncontrolled} onCompositionEnd={uppercaseUncontrolled}
-                                    placeholder="Av. Fernando Belaunde Terry 1245, Nvo Progreso, Tocache"
-                                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+            <form onSubmit={event => void submit(event)} className="space-y-4 p-5">
+                {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+                <fieldset disabled={saving || refreshRequired} className="grid gap-4 sm:grid-cols-2 disabled:opacity-60">
+                    {fields.map(field => {
+                        const readOnly = branch !== null && field.name === 'code';
+                        const uppercase = field.uppercase && !readOnly;
+                        return (
+                            <label key={field.name} className={`space-y-1 text-sm font-medium text-slate-700 ${field.name === 'address' ? 'sm:col-span-2' : ''}`}>
+                                <span className="block">{field.label}</span>
+                                <input name={field.name} type={field.type} className={inputStyle}
+                                    maxLength={field.maxLength} defaultValue={branch?.[field.name] ?? ''}
+                                    readOnly={readOnly} required={field.required}
+                                    autoCapitalize={uppercase ? 'characters' : undefined}
+                                    onInput={uppercase ? uppercaseUncontrolled : undefined}
+                                    onCompositionEnd={uppercase ? uppercaseUncontrolled : undefined}
                                 />
-                            </div>
+                            </label>
+                        );
+                    })}
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div className="space-y-1.5">
-                                    <label className="text-xs font-semibold text-slate-600 flex items-center gap-1">
-                                        <Phone size={13} className="text-slate-400" /> Teléfono de Sede
-                                    </label>
-                                    <input
-                                        type="tel"
-                                        required
-                                        defaultValue={sucursal?.telefono || ''}
-                                        placeholder="(042) 458-9632"
-                                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
-                                    />
-                                </div>
-
-                                <div className="space-y-1.5">
-                                    <label className="text-xs font-semibold text-slate-600 flex items-center gap-1">
-                                        <User size={13} className="text-slate-400" /> Administrador / Encargado
-                                    </label>
-                                    <select
-                                        required
-                                        defaultValue={sucursal?.encargado || ''}
-                                        className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white focus:ring-2 focus:ring-emerald-500 outline-none"
-                                    >
-                                        <option value="">Asignar un líder...</option>
-                                        <option value="Carlos Mendoza">Rosalina Gonzales Marchena</option>
-                                        <option value="Juan Quispe Vega">Ronal Sotomayor Gonzales</option>
-                                        <option value="Milagros Rivas">Wendy Sotomayor Gonzales</option>
-                                    </select>
-                                </div>
-                            </div>
+                    {branch ? (
+                        <div className="space-y-1 text-sm text-slate-700 sm:col-span-2">
+                            <label className="block font-medium" htmlFor="sucursal-manager">Responsable</label>
+                            {staffLoading ? (
+                                <input id="sucursal-manager" className={inputStyle} readOnly value={managerId === null ? 'Sin responsable' : `Usuario #${managerId}`} />
+                            ) : candidates ? (
+                                <select id="sucursal-manager" name="managerId" className={inputStyle} defaultValue={managerId ?? ''}>
+                                    <option value="">Sin responsable</option>
+                                    {managerId !== null && !candidates.some(user => user.id === managerId) &&
+                                        <option value={managerId}>Usuario #{managerId} (asignación actual)</option>}
+                                    {candidates.map(user => <option key={user.id} value={user.id}>{user.fullName}</option>)}
+                                </select>
+                            ) : (
+                                <input id="sucursal-manager" name="managerId" className={inputStyle} defaultValue={managerId ?? ''}
+                                    inputMode="numeric" pattern="[0-9]+" aria-describedby="sucursal-manager-help" />
+                            )}
+                            <p id="sucursal-manager-help" className="text-xs text-slate-600">
+                                {staffLoading ? 'Cargando usuarios de la sucursal…'
+                                    : candidates ? 'El responsable debe ser un usuario activo de esta sucursal.'
+                                        : 'Ingresa el ID de un usuario activo de esta sucursal o deja el campo vacío.'}
+                            </p>
                         </div>
+                    ) : <p className="text-xs text-slate-600 sm:col-span-2">Podrás asignar un responsable después de crear la sucursal y registrar a sus usuarios.</p>}
+                </fieldset>
 
-                        <hr className="border-slate-100" />
-
-                        {/* Seccion 3: Meta Mensual de Colocacion Creditos */}
-                        <div className="space-y-3">
-                            <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">3. Indicadores de Rendimiento (KPI)</h3>
-                            <div className="space-y-1.5">
-                                <label className="text-xs font-semibold text-slate-600">Meta Mensual de Financiamiento (S/)</label>
-                                <div className="relative rounded-lg shadow-sm">
-                                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                                        <span className="text-slate-400 text-sm">S/</span>
-                                    </div>
-                                    <input
-                                        type="number"
-                                        placeholder="50,000.00"
-                                        className="w-full pl-8 pr-4 py-2 border border-slate-200 rounded-lg text-sm outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
-                                    />
-                                </div>
-                                <p className="text-[11px] text-slate-400">Ayuda a calcular el porcentaje de cumplimiento en el Dashboard principal.</p>
-                            </div>
-                        </div>
-
-                    </div>
-
-                    {/* Botones de Accion */}
-                    <div className="flex justify-end gap-3 px-6 py-4 border-t border-slate-100 bg-slate-50 flex-shrink-0">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="px-4 py-2 border border-slate-200 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors"
-                        >
-                            Cancelar
-                        </button>
-                        <button
-                            type="submit" disabled title="No disponible en demostración"
-                            className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                            {isEdit ? 'Actualizar Sede' : 'Crear Sede'}
-                        </button>
-                    </div>
-                </form>
-
-            </div>
-        </div>
+                <footer className="flex flex-wrap justify-end gap-3 border-t border-slate-200 pt-4">
+                    <button type="button" disabled={saving} onClick={close}
+                        className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-700 disabled:opacity-50">Cancelar</button>
+                    <button type="submit" disabled={saving || refreshRequired}
+                        className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50">
+                        {saving ? 'Guardando…' : branch ? 'Actualizar sede' : 'Crear sede'}
+                    </button>
+                </footer>
+            </form>
+        </dialog>
     );
 }

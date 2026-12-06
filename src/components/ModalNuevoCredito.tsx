@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Calculator, DollarSign, X } from 'lucide-react';
 import { apiErrorMessage } from '../api/http';
+import { settingsApi } from '../api/settingsApi';
 import { customerApi } from '../api/customerApi';
 import { vehicleApi } from '../api/vehicleApi';
 import PagedSelector from './PagedSelector';
@@ -33,13 +34,32 @@ function CreditoDialog({ onClose, onCreated }: Omit<Props, 'isOpen'>) {
   const [customer, setCustomer] = useState<CustomerOption | null>(null);
   const [vehicle, setVehicle] = useState<VehicleOption | null>(null);
   const [price, setPrice] = useState(''), [down, setDown] = useState(''), [months, setMonths] = useState(6);
+  const [limits, setLimits] = useState<{ max: number; error: '' } | { max: null; error: string } | null>(null);
+  const [limitRequest, setLimitRequest] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [simulationResult, setSimulationResult] = useState<SimulationResult | null>(null);
   const [simulationRevision, setSimulationRevision] = useState(0);
 
   useEffect(() => {
-    if (price.trim() === '' || down.trim() === '') return;
+    const controller = new AbortController();
+    settingsApi.creditLimits(controller.signal)
+      .then(({ maxInstallments }) => {
+        if (!controller.signal.aborted) {
+          setMonths(term => Math.min(term, maxInstallments));
+          setLimits({ max: maxInstallments, error: '' });
+        }
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) setLimits({ max: null, error: apiErrorMessage(reason) });
+      });
+    return () => controller.abort();
+  }, [limitRequest]);
+
+  const maxInstallments = limits?.max ?? null;
+
+  useEffect(() => {
+    if (maxInstallments === null || months > maxInstallments || price.trim() === '' || down.trim() === '') return;
     const p = Number(price), d = Number(down);
     if (!Number.isFinite(p) || !Number.isFinite(d) || p <= 0 || d < 0 || d >= p) {
       return;
@@ -52,14 +72,31 @@ function CreditoDialog({ onClose, onCreated }: Omit<Props, 'isOpen'>) {
         downPayment: d,
         installmentCount: months
       })
-        .then(value => { if (!cancelled) setSimulationResult({ revision: simulationRevision, value, error: '' }); })
-        .catch((reason: unknown) => { if (!cancelled) setSimulationResult({ revision: simulationRevision, value: null, error: apiErrorMessage(reason) }); });
+        .then(value => {
+          if (!cancelled)
+            setSimulationResult({
+              revision: simulationRevision,
+              value,
+              error: ''
+            });
+        })
+        .catch((reason: unknown) => {
+          if (!cancelled)
+            setSimulationResult({
+              revision: simulationRevision,
+              value: null,
+              error: apiErrorMessage(reason)
+            });
+        });
     }, 300);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [price, down, months, simulationRevision]);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [price, down, months, simulationRevision, maxInstallments]);
 
   const p = Number(price), d = Number(down);
-  const canSimulate = price.trim() !== '' && down.trim() !== '' &&
+  const canSimulate = maxInstallments !== null && months <= maxInstallments && price.trim() !== '' && down.trim() !== '' &&
     Number.isFinite(p) && Number.isFinite(d) && p > 0 && d >= 0 && d < p;
   const currentResult = simulationResult?.revision === simulationRevision ? simulationResult : null;
   const simulation = canSimulate ? currentResult?.value ?? null : null;
@@ -112,6 +149,12 @@ function CreditoDialog({ onClose, onCreated }: Omit<Props, 'isOpen'>) {
         </div>
         <form className="space-y-6 p-6" onSubmit={submit}>
           {error && error !== simulationError && <p role="alert" className="rounded bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+          {limits?.error && <div className="text-sm">
+            <p role="alert" className="text-rose-700">{limits.error}</p>
+            <button type="button" className="mt-2 rounded border px-3 py-1" onClick={() => { setLimits(null); setLimitRequest(value => value + 1); }}>
+              Reintentar carga del plazo
+            </button>
+          </div>}
           <div className="grid gap-4 md:grid-cols-2">
             <PagedSelector label="Cliente solicitante" searchLabel="Buscar cliente" placeholder="Seleccionar cliente existente..."
               selected={customer} onSelect={setCustomer} getLabel={customerLabel} fetchPage={customerPage} disabled={saving} />
@@ -126,8 +169,9 @@ function CreditoDialog({ onClose, onCreated }: Omit<Props, 'isOpen'>) {
               <input required type="number" min="0" step="0.01" value={down} onChange={e => { invalidateSimulation(); setDown(e.target.value); }} className="mt-2 w-full rounded border p-2" />
             </label>
             <label>Plazo
-              <select value={months} onChange={e => { invalidateSimulation(); setMonths(Number(e.target.value)); }} className="mt-2 w-full rounded border p-2">
-                {Array.from({ length: 12 }, (_, index) => index + 1).map(term => <option key={term} value={term}>{term} {term === 1 ? "mes" : "meses"}</option>)}
+              <select disabled={maxInstallments === null} value={maxInstallments === null ? '' : months} onChange={e => { invalidateSimulation(); setMonths(Number(e.target.value)); }} className="mt-2 w-full rounded border p-2">
+                {maxInstallments === null && <option value="">Plazo no disponible</option>}
+                {Array.from({ length: maxInstallments ?? 0 }, (_, index) => index + 1).map(term => <option key={term} value={term}>{term} {term === 1 ? "mes" : "meses"}</option>)}
               </select>
             </label>
           </div>

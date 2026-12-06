@@ -5,6 +5,7 @@ import type { CreditApplication } from '../api/creditApplicationsApi';
 import { apiErrorMessage } from '../api/http';
 import { canApproveCreditApplication } from '../security/creditApplicationAccess';
 import { useAuthStore } from '../stores/authStore';
+import { formatCreditResolution } from '../utils/creditDates';
 
 type Props = {
     applicationCode: string;
@@ -33,6 +34,7 @@ export default function ModalAprobarSolicitud({
     const epoch = useRef({ version: 0 });
     const inFlight = useRef(false);
     const [application, setApplication] = useState<CreditApplication | null>(null);
+    const [resolver, setResolver] = useState<{ id: number; name: string } | null>(null);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [reviewed, setReviewed] = useState(false);
@@ -54,6 +56,7 @@ export default function ModalAprobarSolicitud({
     useEffect(() => {
         const tracker = epoch.current;
         const version = ++tracker.version;
+        const controller = new AbortController();
         const session = useAuthStore.getState().user;
         if (!session || !session.permissions.includes('credit-applications:read')) return;
         const branchId = session.branchId;
@@ -66,8 +69,17 @@ export default function ModalAprobarSolicitud({
                     setNeedsRefresh(true);
                     return;
                 }
+                setResolver(null);
                 setApplication(current);
                 setNeedsRefresh(false);
+                if (current.resolvedBy != null) {
+                    const resolvedBy = current.resolvedBy;
+                    void creditApplicationsApi.getResolver(applicationCode, controller.signal).then(result => {
+                        if (controller.signal.aborted || version !== epoch.current.version || useAuthStore.getState().user !== session) return;
+                        if (result.resolvedBy === resolvedBy && typeof result.name === 'string' && result.name.trim())
+                            setResolver({ id: resolvedBy, name: result.name.trim() });
+                    }).catch(() => { /* La identidad numerica continua visible si falla la consulta auxiliar. */ });
+                }
             } catch (failure) {
                 if (version !== epoch.current.version || useAuthStore.getState().user !== session) return;
                 setError(apiErrorMessage(failure));
@@ -77,7 +89,7 @@ export default function ModalAprobarSolicitud({
             }
         }
         void loadDetail();
-        return () => { ++tracker.version; };
+        return () => { ++tracker.version; controller.abort(); };
     }, [applicationCode, revision]);
 
     async function approve() {
@@ -113,10 +125,11 @@ export default function ModalAprobarSolicitud({
     const money = (amount: number) => new Intl.NumberFormat('es-PE', {
         style: 'currency', currency: application?.currency ?? 'PEN',
     }).format(amount);
-    const resolvedAt = application?.resolvedAt
-        ? new Intl.DateTimeFormat('es-PE', {
-            dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Lima',
-        }).format(new Date(application.resolvedAt)) : null;
+    const hasResolution = application?.resolvedAt !== null && application?.resolvedAt !== undefined;
+    const resolvedAt = hasResolution ? formatCreditResolution(application?.resolvedAt) : null;
+    const resolverLabel = application?.resolvedBy != null
+        ? resolver?.id === application.resolvedBy ? resolver.name : `usuario #${application.resolvedBy}`
+        : null;
 
     return (
         <dialog ref={dialog} aria-labelledby="approval-title"
@@ -153,7 +166,8 @@ export default function ModalAprobarSolicitud({
                         La inicial mostrada es el importe pactado; su cobro se registra por separado.
                     </p>
                     {resolvedAt && <p className="text-sm text-slate-600">Resuelta el {resolvedAt} (hora de Lima)
-                        {application.resolvedBy !== null && ` por el usuario #${application.resolvedBy}`}.</p>}
+                        {resolverLabel && ` por ${resolverLabel}`}.</p>}
+                    {hasResolution && !resolvedAt && <p role="alert" className="text-sm text-rose-700">No se pudo mostrar la fecha de resolución.</p>}
                     {application.rejectionReason && <p className="text-sm">Motivo de rechazo: {application.rejectionReason}</p>}
                     {application.status !== 'PENDING' && <p role="status">Esta solicitud ya fue resuelta.</p>}
                     {application.status === 'PENDING' && !canApprove && <p>No tienes permiso para aprobar esta solicitud.</p>}

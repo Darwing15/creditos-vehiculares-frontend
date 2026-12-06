@@ -1,222 +1,225 @@
-import { useState } from 'react';
-import {
-    DollarSign,
-    TrendingUp,
-    TrendingDown,
-    Unlock,
-    Lock,
-    PlusCircle,
-    ArrowUpRight,
-    ArrowDownRight,
-    Search,
-    Filter,
-    Printer,
-    FileSpreadsheet
-} from 'lucide-react';
-import ModalMovimientoCaja from '../components/ModalMovimientoCaja';
+import { useEffect, useState } from 'react';
+import { ArrowDownRight, ArrowUpRight, DollarSign, Lock, PlusCircle, RefreshCw, Unlock } from 'lucide-react';
+import { cashApi } from '../api/cashApi';
+import type { CashSession } from '../api/cashApi';
+import { apiErrorMessage } from '../api/http';
+import ModalOperacionCaja from '../components/ModalOperacionCaja';
+import type { CashOperation } from '../components/ModalOperacionCaja';
+import { useAuthStore } from '../stores/authStore';
+import { formatCashAmount, formatCashDate } from '../utils/cashFormat';
 
-// Datos de ejemplo para simular el flujo diario de la tienda
-const movimientosIniciales = [
-    { id: 'REC-0024', hora: '11:15 AM', tipo: 'ingreso', concepto: 'Cuota Inicial - Pulsar NS200 (Cliente: Juan Quispe)', metodo: 'Efectivo', monto: 3500.00 },
-    { id: 'REC-0023', hora: '10:30 AM', tipo: 'ingreso', concepto: 'Pago Cuota 03 - Crédito #1042 (Cliente: Ana Flores)', metodo: 'Transferencia BCP', monto: 480.00 },
-    { id: 'EGR-0012', hora: '09:45 AM', tipo: 'egreso', concepto: 'Pago de servicios - Luz comercial', metodo: 'Efectivo', monto: 250.00 },
-    { id: 'REC-0022', hora: '09:15 AM', tipo: 'ingreso', concepto: 'Pago Cuota 01 - Crédito #1089 (Cliente: Carlos Mendoza)', metodo: 'Yape', monto: 520.00 },
-    { id: 'EGR-0011', hora: '08:30 AM', tipo: 'egreso', concepto: 'Gasto de Caja Chica - Artículos de limpieza', metodo: 'Efectivo', monto: 45.00 },
-];
+const secondary = 'inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50';
+const primary = 'inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800';
 
 export default function Caja() {
-    const cajaAbierta = true;
-    const [movimientos] = useState(movimientosIniciales);
-    const [modalOpen, setModalOpen] = useState(false);
-    const [tipoMovimiento, setTipoMovimiento] = useState<'ingreso' | 'egreso'>('ingreso');
+    const user = useAuthStore(state => state.user);
+    if (!user) return null;
+    const canWrite = user.permissions.includes('cash:write');
+    return <CajaSucursal key={`${user.id}-${user.branchId}-${canWrite}`} branchName={user.branchName} canWrite={canWrite} />;
+}
 
-    const abrirModal = (tipo: 'ingreso' | 'egreso') => {
-        setTipoMovimiento(tipo);
-        setModalOpen(true);
-    };
+function CajaSucursal({ branchName, canWrite }: { branchName: string; canWrite: boolean }) {
+    const [sessions, setSessions] = useState<CashSession[] | null>(null);
+    const [error, setError] = useState('');
+    const [revision, setRevision] = useState(0);
+    const [selectedId, setSelectedId] = useState<number | null>(null);
+    const [operation, setOperation] = useState<CashOperation | null>(null);
+    const latest = sessions?.[0];
+    const session = sessions?.find(item => item.id === selectedId) ?? latest;
+    const isOpen = session?.closedAt === null;
+
+    useEffect(() => {
+        const controller = new AbortController();
+        cashApi.recentSessions(controller.signal).then(setSessions).catch(failure => {
+            if (!controller.signal.aborted) setError(apiErrorMessage(failure));
+        });
+        return () => controller.abort();
+    }, [revision]);
+
+    function refresh() {
+        setError('');
+        setSessions(null);
+        setRevision(value => value + 1);
+    }
+
+    function finishOperation() {
+        if (operation?.kind === 'open') setSelectedId(null);
+        setOperation(null);
+        refresh();
+    }
 
     return (
-        <div className="p-6 space-y-6">
-
-            {/* Encabezado Principal */}
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div className="space-y-6 p-4 sm:p-6">
+            <header className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                     <h1 className="text-2xl font-bold text-slate-800">Control de Caja Chica</h1>
-                    <p className="text-slate-500">Gestión de ingresos, egresos diarios y arqueo de caja</p>
+                    <p className="mt-1 text-slate-500">{branchName} · Operaciones en efectivo</p>
                 </div>
-
-                {/* Acciones de Apertura/Cierre */}
-                <div className="flex items-center gap-3">
-                    <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold ${cajaAbierta ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
-                        }`}>
-                        <span className={`w-2 h-2 rounded-full ${cajaAbierta ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
-                        Ejemplo: caja {cajaAbierta ? 'abierta' : 'cerrada'}
-                    </span>
-
-                    <button
-                        type="button" disabled title="No disponible en demostración"
-                        className={`flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg shadow-sm border disabled:opacity-50 disabled:cursor-not-allowed ${cajaAbierta
-                            ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                            : 'bg-slate-800 text-white border-transparent hover:bg-slate-900'
-                            }`}
-                    >
-                        {cajaAbierta ? (
-                            <>
-                                <Lock size={16} /> Realizar Arqueo y Cerrar
-                            </>
-                        ) : (
-                            <>
-                                <Unlock size={16} /> Abrir Caja del Día
-                            </>
-                        )}
+                <div className="flex flex-wrap gap-2">
+                    <button type="button" className={secondary} onClick={refresh}>
+                        <RefreshCw size={16} /> Actualizar
                     </button>
-                </div>
-            </div>
-
-            {/* Tarjetas de Indicadores Financieros */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-
-                {/* Saldo Disponible */}
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
-                    <div className="space-y-1">
-                        <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Saldo Disponible</p>
-                        <h3 className="text-2xl font-bold text-slate-800">S/ 4,205.00</h3>
-                    </div>
-                    <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
-                        <DollarSign size={24} />
-                    </div>
-                </div>
-
-                {/* Ingresos del Día */}
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
-                    <div className="space-y-1">
-                        <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Ingresos del Día</p>
-                        <h3 className="text-2xl font-bold text-emerald-600">S/ 4,500.00</h3>
-                    </div>
-                    <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
-                        <TrendingUp size={24} />
-                    </div>
-                </div>
-
-                {/* Egresos del Día */}
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
-                    <div className="space-y-1">
-                        <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Egresos del Día</p>
-                        <h3 className="text-2xl font-bold text-rose-600">S/ 295.00</h3>
-                    </div>
-                    <div className="p-3 bg-rose-50 text-rose-600 rounded-xl">
-                        <TrendingDown size={24} />
-                    </div>
-                </div>
-
-                {/* Saldo de Apertura */}
-                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
-                    <div className="space-y-1">
-                        <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Monto de Apertura</p>
-                        <h3 className="text-2xl font-bold text-slate-500">S/ 0.00</h3>
-                    </div>
-                    <div className="p-3 bg-slate-50 text-slate-500 rounded-xl">
-                        <Unlock size={24} />
-                    </div>
-                </div>
-            </div>
-
-            {/* Operaciones de Movimientos Rápidos */}
-            {cajaAbierta && (
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-col md:flex-row gap-4 justify-between items-center">
-                    <div className="text-sm text-slate-600 text-center md:text-left">
-                        <span className="font-bold text-slate-800">Operaciones Rápidas de Caja:</span> Revisa el diseño de ingresos y egresos; la confirmación no está disponible.
-                    </div>
-                    <div className="flex gap-3 w-full md:w-auto">
-                        <button
-                            onClick={() => abrirModal('ingreso')}
-                            className="flex-1 md:flex-initial bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg flex items-center justify-center gap-2 text-sm font-medium transition-colors shadow-sm"
-                        >
-                            <PlusCircle size={18} /> Registrar Ingreso
+                    {canWrite && sessions && latest?.closedAt !== null && (
+                        <button type="button" className={primary} onClick={() => setOperation({ kind: 'open' })}>
+                            <Unlock size={16} /> Abrir caja
                         </button>
-                        <button
-                            onClick={() => abrirModal('egreso')}
-                            className="flex-1 md:flex-initial bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 rounded-lg flex items-center justify-center gap-2 text-sm font-medium transition-colors shadow-sm"
-                        >
-                            <PlusCircle size={18} /> Registrar Egreso
+                    )}
+                    {canWrite && session && isOpen && (
+                        <button type="button" className={secondary} onClick={() => setOperation({ kind: 'close', session })}>
+                            <Lock size={16} /> Arqueo y cierre
                         </button>
-                    </div>
+                    )}
                 </div>
+            </header>
+
+            {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
+            {!sessions && !error && <p role="status" className="text-sm text-slate-600">Cargando caja…</p>}
+            {sessions?.length === 0 && (
+                <p className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
+                    Esta sucursal todavía no tiene sesiones de caja.
+                </p>
             )}
 
-            {/* Tabla de Movimientos */}
-            <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
-
-                {/* Filtros de la Tabla */}
-                <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-center gap-4 bg-slate-50/50">
-                    <div className="relative w-full sm:w-72">
-                        <Search className="absolute left-3 top-2.5 text-slate-400" size={18} />
-                        <input
-                            type="text"
-                            disabled aria-label="Buscar movimientos no disponible en demostración"
-                            placeholder="Buscar movimiento..."
-                            className="w-full pl-9 pr-4 py-1.5 border border-slate-200 rounded-lg text-sm bg-white outline-none focus:ring-2 focus:ring-emerald-500"
-                        />
+            {session && (
+                <>
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                        <label className="text-sm font-medium text-slate-700">
+                            Sesión de caja
+                            <select value={session.id} onChange={event => setSelectedId(Number(event.target.value))}
+                                className="mt-1 block max-w-full rounded-lg border border-slate-200 bg-white px-3 py-2">
+                                {sessions?.map(item => (
+                                    <option key={item.id} value={item.id}>
+                                        #{item.id} · {formatCashDate(item.openedAt)} · {item.closedAt ? 'Cerrada' : 'Abierta'}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                        <span className={`rounded-full px-3 py-1 text-sm font-semibold ${isOpen
+                            ? 'bg-emerald-50 text-emerald-800'
+                            : 'bg-slate-200 text-slate-700'}`}>
+                            {isOpen ? 'Caja abierta' : 'Caja cerrada'}
+                        </span>
                     </div>
 
-                    <div className="flex gap-2 w-full sm:w-auto justify-end">
-                        <button type="button" disabled className="p-2 border border-slate-200 rounded-lg text-slate-600 disabled:opacity-50 disabled:cursor-not-allowed" title="Filtrar">
-                            <Filter size={18} />
-                        </button>
-                        <button type="button" disabled className="p-2 border border-slate-200 rounded-lg text-slate-600 disabled:opacity-50 disabled:cursor-not-allowed" title="Exportar Excel">
-                            <FileSpreadsheet size={18} />
-                        </button>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                        <CashTotal label="Efectivo esperado" amount={session.expectedAmount} color="text-slate-900" />
+                        <CashTotal label="Ingresos de la sesión" amount={session.income} color="text-emerald-700" />
+                        <CashTotal label="Egresos de la sesión" amount={session.expense} color="text-rose-700" />
+                        <CashTotal label="Monto de apertura" amount={session.openingAmount} color="text-slate-700" />
                     </div>
-                </div>
 
-                {/* Tabla Responsiva */}
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                        <thead>
-                            <tr className="bg-slate-50 text-slate-400 uppercase text-[10px] font-bold tracking-wider border-b border-slate-100">
-                                <th className="px-6 py-3">ID Recibo</th>
-                                <th className="px-6 py-3">Hora</th>
-                                <th className="px-6 py-3">Tipo</th>
-                                <th className="px-6 py-3">Concepto / Detalle</th>
-                                <th className="px-6 py-3">Método</th>
-                                <th className="px-6 py-3 text-right">Monto</th>
-                                <th className="px-6 py-3 text-center">Acción</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 text-sm">
-                            {movimientos.map((m) => (
-                                <tr key={m.id} className="hover:bg-slate-50/70 transition-colors">
-                                    <td className="px-6 py-3.5 font-mono font-medium text-slate-600">{m.id}</td>
-                                    <td className="px-6 py-3.5 text-slate-500 whitespace-nowrap">{m.hora}</td>
-                                    <td className="px-6 py-3.5">
-                                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold ${m.tipo === 'ingreso' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
-                                            }`}>
-                                            {m.tipo === 'ingreso' ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
-                                            {m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'}
+                    {session.closedAt && session.countedAmount !== null && session.difference !== null && (
+                        <dl className="flex flex-wrap gap-x-8 gap-y-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
+                            <div><dt className="text-slate-500">Fecha de cierre</dt><dd className="font-semibold">{formatCashDate(session.closedAt)}</dd></div>
+                            <div><dt className="text-slate-500">Efectivo contado</dt><dd className="font-semibold">{formatCashAmount(session.countedAmount)}</dd></div>
+                            <div><dt className="text-slate-500">Diferencia de arqueo</dt><dd className="font-semibold">{formatCashAmount(session.difference)}</dd></div>
+                        </dl>
+                    )}
+
+                    <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-labelledby="cash-movements">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4">
+                            <h2 id="cash-movements" className="font-bold text-slate-800">Movimientos</h2>
+                            {canWrite && isOpen && (
+                                <div className="flex flex-wrap gap-2">
+                                    <button type="button" className={primary} onClick={() => setOperation({ kind: 'INCOME', session })}>
+                                        <PlusCircle size={16} /> Registrar ingreso
+                                    </button>
+                                    <button type="button" className={secondary} onClick={() => setOperation({ kind: 'EXPENSE', session })}>
+                                        <ArrowDownRight size={16} /> Registrar egreso
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                        <CashMovements key={session.id} sessionId={session.id} />
+                    </section>
+                </>
+            )}
+
+            {operation && <ModalOperacionCaja operation={operation} onDismiss={finishOperation} onSaved={finishOperation} />}
+        </div>
+    );
+}
+
+function CashTotal({ label, amount, color }: { label: string; amount: number; color: string }) {
+    return (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+            <div>
+                <p className="text-sm font-medium text-slate-500">{label}</p>
+                <p className={`mt-1 text-xl font-bold tabular-nums ${color}`}>{formatCashAmount(amount)}</p>
+            </div>
+            <DollarSign size={20} className="shrink-0 text-slate-400" aria-hidden="true" />
+        </div>
+    );
+}
+
+function CashMovements({ sessionId }: { sessionId: number }) {
+    const [page, setPage] = useState(0);
+    const [result, setResult] = useState<Awaited<ReturnType<typeof cashApi.movements>> | null>(null);
+    const [error, setError] = useState('');
+
+    useEffect(() => {
+        const controller = new AbortController();
+        cashApi.movements(sessionId, page, controller.signal).then(setResult).catch(failure => {
+            if (!controller.signal.aborted) setError(apiErrorMessage(failure));
+        });
+        return () => controller.abort();
+    }, [sessionId, page]);
+
+    function changePage(nextPage: number) {
+        setError('');
+        setResult(null);
+        setPage(nextPage);
+    }
+
+    if (error) return <p role="alert" className="p-4 text-sm text-rose-800">{error}</p>;
+    if (!result) return <p role="status" className="p-4 text-sm text-slate-600">Cargando movimientos…</p>;
+    if (!result.items.length) return <p className="p-4 text-sm text-slate-600">Esta sesión todavía no tiene movimientos.</p>;
+
+    return (
+        <>
+            <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-100 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+                        <tr>
+                            <th scope="col" className="px-4 py-3">N.º</th>
+                            <th scope="col" className="px-4 py-3">Fecha y hora</th>
+                            <th scope="col" className="px-4 py-3">Tipo</th>
+                            <th scope="col" className="px-4 py-3">Concepto</th>
+                            <th scope="col" className="px-4 py-3 text-right">Monto</th>
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-slate-700">
+                        {result.items.map(item => {
+                            const income = item.kind === 'INCOME';
+                            return (
+                                <tr key={item.id}>
+                                    <td className="px-4 py-3 font-mono">#{item.id}</td>
+                                    <td className="whitespace-nowrap px-4 py-3">{formatCashDate(item.recordedAt)}</td>
+                                    <td className="px-4 py-3">
+                                        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold ${income
+                                            ? 'bg-emerald-50 text-emerald-800'
+                                            : 'bg-rose-50 text-rose-800'}`}>
+                                            {income ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
+                                            {income ? 'Ingreso' : 'Egreso'}
                                         </span>
                                     </td>
-                                    <td className="px-6 py-3.5 font-medium text-slate-700 min-w-[300px] whitespace-normal break-words">{m.concepto}</td>
-                                    <td className="px-6 py-3.5 text-slate-500">{m.metodo}</td>
-                                    <td className={`px-6 py-3.5 text-right font-bold whitespace-nowrap ${m.tipo === 'ingreso' ? 'text-emerald-600' : 'text-rose-600'
-                                        }`}>
-                                        {m.tipo === 'ingreso' ? '+' : '-'} S/ {m.monto.toFixed(2)}
-                                    </td>
-                                    <td className="px-6 py-3.5 text-center">
-                                        <button type="button" disabled className="text-slate-400 disabled:opacity-50 disabled:cursor-not-allowed" title="Imprimir Ticket">
-                                            <Printer size={16} className="mx-auto" />
-                                        </button>
+                                    <td className="min-w-40 break-words px-4 py-3">{item.description}</td>
+                                    <td className={`whitespace-nowrap px-4 py-3 text-right font-semibold ${income ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                        {formatCashAmount(income ? item.amount : -item.amount)}
                                     </td>
                                 </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
+                            );
+                        })}
+                    </tbody>
+                </table>
             </div>
-            <ModalMovimientoCaja
-                isOpen={modalOpen}
-                onClose={() => setModalOpen(false)}
-                tipo={tipoMovimiento}
-            />
-        </div>
+            {(page > 0 || result.hasNext) && (
+                <nav aria-label="Páginas de movimientos" className="flex items-center justify-end gap-3 border-t border-slate-100 p-3 text-sm text-slate-600">
+                    <button type="button" className={secondary} disabled={page === 0} onClick={() => changePage(page - 1)}>Anterior</button>
+                    <span>Página {page + 1}</span>
+                    <button type="button" className={secondary} disabled={!result.hasNext} onClick={() => changePage(page + 1)}>Siguiente</button>
+                </nav>
+            )}
+        </>
     );
 }

@@ -15,16 +15,16 @@ export default function Login() {
   const loginGlobal = useAuthStore((state) => state.login);
   const navigate = useNavigate();
 
-  /** Operación de acceso en curso y su setter; bloquea nuevos envíos desde la interfaz. */
+  /** Operacion de acceso en curso y su setter; bloquea nuevos envios desde la interfaz. */
   const [submitting, setSubmitting] = useState(false);
-  /** Mensaje de autenticación/transporte y su setter; nunca almacenar aquí la contraseña. */
+  /** Mensaje de autenticacion/transporte y su setter; nunca almacenar aqui la contraseña. */
   const [error, setError] = useState<string | null>(null);
 
   /**
-   * Sustituye la autenticación simulada por login seguido de /me en el store.
-   * @param e Envío del formulario; se evita la navegación HTML convencional.
+   * Sustituye la autenticacion simulada por login seguido de /me en el store.
+   * @param e Envio del formulario; se evita la navegacion HTML convencional.
    * @returns Promesa que resuelve tras actualizar la UI; los errores se muestran en error.
-   * @remarks Navega solo después de autenticar; finally libera el botón tanto al éxito como al fallo.
+   * @remarks Navega solo despues de autenticar; finally libera el boton tanto al exito como al fallo.
    */
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,7 +44,7 @@ export default function Login() {
   return (
     <div className="min-h-screen flex w-full bg-slate-50">
 
-      {/* SECCIÓN IZQUIERDA: Branding y Color de la Selva */}
+      {/* SECCION IZQUIERDA: Branding y Color de la Selva */}
       <div className="hidden lg:flex w-1/2 bg-emerald-700 p-12 flex-col justify-between relative overflow-hidden">
         <div className="absolute -bottom-32 -left-32 w-96 h-96 bg-emerald-600 rounded-full mix-blend-multiply filter blur-2xl opacity-70 animate-blob"></div>
         <div className="absolute top-0 right-0 w-72 h-72 bg-emerald-800 rounded-full mix-blend-multiply filter blur-2xl opacity-50"></div>
@@ -67,7 +67,7 @@ export default function Login() {
         </div>
       </div>
 
-      {/* SECCIÓN DERECHA: Formulario */}
+      {/* SECCION DERECHA: Formulario */}
       <div className="w-full lg:w-1/2 flex items-center justify-center p-8 sm:p-12">
         <div className="w-full max-w-md bg-white p-8 rounded-2xl shadow-sm border border-slate-100">
           <form onSubmit={handleSubmit} className="w-full max-w-md space-y-6">
@@ -124,12 +124,12 @@ export default function Login() {
                   aria-controls="login-password"
                   className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-emerald-700 focus-visible:outline-2 focus-visible:outline-emerald-600 rounded-r-xl"
                 >
-                  {showPassword ? <EyeOff size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
+                  {showPassword ? <Eye size={20} aria-hidden="true" /> : <EyeOff size={20} aria-hidden="true" />}
                 </button>
               </div>
             </div>
 
-            {/* Opción Recordarme */}
+            {/* Opcion Recordarme */}
             <div className="flex items-center">
               <input
                 id="remember-me"
@@ -142,7 +142,7 @@ export default function Login() {
             </div>
 
             {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-            {/* Botón Ingresar */}
+            {/* Boton Ingresar */}
             <button
               type="submit"
               disabled={submitting}

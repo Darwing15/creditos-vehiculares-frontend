@@ -76,20 +76,20 @@ test('cancelación explícita y errores locales tienen códigos seguros', () => 
   assert.equal(error.message, 'INVALID_SESSION_RESPONSE');
 });
 
-test('sin perfil se deniegan todos los módulos, incluso maquetas', () => {
+test('sin perfil se deniegan todos los módulos', () => {
   for (const id of Object.keys(MODULE_ACCESS) as ModuleId[]) assert.equal(canAccessModule(id, undefined), false);
 });
 
-test('un usuario sin permisos solo ve portada y maquetas acordadas', () => {
+test('un usuario sin permisos solo ve la portada', () => {
   const visible = (Object.keys(MODULE_ACCESS) as ModuleId[]).filter(id => canAccessModule(id, []));
-  assert.deepEqual(visible, ['dashboard', 'cobranza', 'caja', 'reportes', 'configuracion']);
+  assert.deepEqual(visible, ['dashboard']);
 });
 
 test('cada módulo integrado requiere su código exacto de lectura', () => {
   const pairs = [
     ['clientes', 'customers:read'], ['creditos', 'credit-applications:read'],
     ['inventario', 'vehicles:read'], ['usuarios', 'security:users:read'],
-    ['sucursales', 'security:branches:read'],
+    ['sucursales', 'security:branches:read'], ['configuracion', 'settings:read'], ['caja', 'cash:read'], ['cobranza', 'payments:read'],
   ] as const;
   for (const [id, permission] of pairs) {
     assert.equal(canAccessModule(id, [permission]), true);

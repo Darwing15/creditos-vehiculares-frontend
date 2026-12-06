@@ -94,14 +94,23 @@ export default function Clientes() {
             {loading ? <p role="status">Cargando clientes…</p> : current?.data && <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
                 <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm text-slate-700">
-                        <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500"><tr><th className="px-6 py-3.5">Cliente / Documento</th><th className="px-6 py-3.5">Contacto</th><th className="px-6 py-3.5">Dirección</th><th className="px-6 py-3.5 text-center">Estado</th>{canWrite && <th className="px-6 py-3.5 text-center">Acciones</th>}</tr></thead>
-                        <tbody className="divide-y divide-slate-200">{pageRows.map(row => <tr key={row.id} className="hover:bg-slate-50/70">
-                            <td className="px-6 py-4"><p className="font-semibold text-slate-800">{row.fullName}</p><p className="mt-0.5 font-mono text-xs text-slate-400">{row.documentType}: {row.documentNumber}</p></td>
-                            <td className="px-6 py-4 text-slate-600"><p className="flex items-center gap-2 font-mono text-xs">{row.phone?.trim() ? (<><Phone size={14} className="text-slate-400" />{row.phone}</>) : (<span className="text-slate-600">Sin teléfono</span>)}</p></td>
-                            <td className="max-w-xs truncate px-6 py-4 text-slate-600" title={row.address ?? undefined}><p className="flex items-center gap-2 font-mono text-xs"><MapPin size={16} className="text-slate-400 flex-shrink-0 mt-0.5" />{row.address || 'Sin dirección'}</p></td>
-                            <td className="px-6 py-4 text-center"><span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${row.active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{row.active ? 'Activo' : 'Inactivo'}</span></td>
-                            {canWrite && <td className="px-6 py-4 text-center"><button type="button" aria-label={`Editar cliente: ${row.fullName}`} title="Editar cliente" onClick={() => edit(row.customerCode, row.fullName)} className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-emerald-50 hover:text-emerald-600"><Edit size={18} /></button></td>}
-                        </tr>)}
+                        <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            <tr>
+                                <th className="px-6 py-3.5">Cliente / Documento</th>
+                                <th className="px-6 py-3.5">Contacto</th>
+                                <th className="px-6 py-3.5">Dirección</th>
+                                <th className="px-6 py-3.5 text-center">Estado</th>
+                                {canWrite && <th className="px-6 py-3.5 text-center">Acciones</th>}
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                            {pageRows.map(row => <tr key={row.id} className="hover:bg-slate-50/70">
+                                <td className="px-6 py-4"><p className="font-semibold text-slate-800">{row.fullName}</p><p className="mt-0.5 font-mono text-xs text-slate-400">{row.documentType}: {row.documentNumber}</p></td>
+                                <td className="px-6 py-4 text-slate-600"><p className="flex items-center gap-2 font-mono text-xs">{row.phone?.trim() ? (<><Phone size={14} className="text-slate-400" />{row.phone}</>) : (<span className="text-slate-600">Sin teléfono</span>)}</p></td>
+                                <td className="max-w-xs truncate px-6 py-4 text-slate-600" title={row.address ?? undefined}><p className="flex items-center gap-2 font-mono text-xs"><MapPin size={16} className="text-slate-400 flex-shrink-0 mt-0.5" />{row.address || 'Sin dirección'}</p></td>
+                                <td className="px-6 py-4 text-center"><span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${row.active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{row.active ? 'Activo' : 'Inactivo'}</span></td>
+                                {canWrite && <td className="px-6 py-4 text-center"><button type="button" aria-label={`Editar cliente: ${row.fullName}`} title="Editar cliente" onClick={() => edit(row.customerCode, row.fullName)} className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-emerald-50 hover:text-emerald-600"><Edit size={18} /></button></td>}
+                            </tr>)}
                         </tbody>
                     </table>
                 </div>

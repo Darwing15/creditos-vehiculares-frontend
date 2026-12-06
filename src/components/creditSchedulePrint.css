@@ -1,0 +1,28 @@
+.credit-schedule-print-root {
+  display: none;
+}
+
+@media print {
+  @page credit-schedule { margin: 12mm; }
+
+  body:has(> .credit-schedule-print-root) > :not(.credit-schedule-print-root) {
+    display: none !important;
+  }
+
+  .credit-schedule-print-root {
+    display: block;
+    page: credit-schedule;
+    color: #000;
+    font: 10pt Arial, sans-serif;
+  }
+
+  .credit-schedule-print-root h1 { font-size: 16pt; margin: 0 0 12pt; }
+  .credit-schedule-print-root p { margin: 8pt 0; }
+  .credit-schedule-print-root table { width: 100%; border-collapse: collapse; }
+  .credit-schedule-print-root th, .credit-schedule-print-root td {
+    border: 1px solid #777; padding: 5pt; text-align: right;
+  }
+  .credit-schedule-print-root th:first-child, .credit-schedule-print-root td:first-child { text-align: left; }
+  .credit-schedule-print-root thead { display: table-header-group; }
+  .credit-schedule-print-root tr { break-inside: avoid; }
+}

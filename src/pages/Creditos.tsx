@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Search, Plus, Filter, Clock, CheckCircle, RefreshCw } from 'lucide-react';
 import ModalNuevoCredito from '../components/ModalNuevoCredito';
 import ModalAprobarSolicitud from '../components/ModalAprobarSolicitud';
+import ModalPropuestaCronograma from '../components/ModalPropuestaCronograma';
+import ModalFormalizarCredito from '../components/ModalFormalizarCredito';
 import ListPagination from '../components/ListPagination';
 import { creditApplicationsApi } from '../api/creditApplicationsApi';
 import type {
@@ -38,6 +40,12 @@ const statusStyles: Record<ApplicationStatus, string> = {
 export default function Creditos() {
   const user = useAuthStore(state => state.user);
   const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<{ session: typeof user; code: string } | null>(null);
+  const [formalization, setFormalization] = useState<{
+    session: typeof user;
+    code: string;
+    mode: 'formalize' | 'view'
+  } | null>(null);
   const [selected, setSelected] = useState<{
     session: typeof user;
     item: CreditApplicationPageItem
@@ -156,7 +164,11 @@ export default function Creditos() {
         <div className="overflow-x-auto">
           <table className="w-full min-w-[800px] text-left" aria-busy={loading}>
             <thead className="border-b border-slate-200 bg-slate-50"><tr>
-              {['Código', 'Cliente', 'Vehículo', 'Monto financiado', 'Plazo', 'Estado', 'Acciones'].map(label => <th key={label} className="px-6 py-4 text-sm">{label}</th>)}
+              {['Código', 'Cliente', 'Vehículo', 'Monto financiado', 'Plazo', 'Estado', 'Acciones'].map(label =>
+                <th key={label} className="px-6 py-4 text-sm text-center">
+                  {label}
+                </th>
+              )}
             </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -165,17 +177,28 @@ export default function Creditos() {
                   : !current?.data?.items.length ? <tr><td colSpan={7} className="p-8 text-center">No hay solicitudes para este filtro.</td></tr>
                     : current.data.items.map(item => {
                       const row = item.application; return <tr key={row.applicationCode}>
-                        <td className="px-6 py-4 font-mono">{row.applicationNumber}</td>
-                        <td className="px-6 py-4">{item.customerName ?? `Cliente #${row.customerId}`}</td>
-                        <td className="px-6 py-4">{item.vehicleName ?? `Vehículo #${row.vehicleId}`}</td>
-                        <td className="px-6 py-4">{money(row.financedAmount, row.currency)}
+                        <td className="px-6 py-4 font-mono text-center">{row.applicationNumber}</td>
+                        <td className="px-6 py-4 text-center">{item.customerName ?? `Cliente #${row.customerId}`}</td>
+                        <td className="px-6 py-4 text-center">{item.vehicleName ?? `Vehículo #${row.vehicleId}`}</td>
+                        <td className="px-6 py-4 text-center">{money(row.financedAmount, row.currency)}
                           <div className="text-xs text-slate-500">Inicial: {money(row.downPayment, row.currency)}</div></td>
-                        <td className="px-6 py-4">{row.installmentCount} meses</td>
-                        <td className="px-6 py-4"><span className={`rounded-full px-3 py-1 text-sm ${statusStyles[row.status]}`}>{statusLabels[row.status]}</span></td>
-                        <td className="px-6 py-4">{canRead && <button type="button"
-                          onClick={() => { setNotice(''); setSelected({ session: user, item }); }}
-                          className="rounded-lg border border-emerald-200 px-3 py-2 text-sm text-emerald-700 hover:bg-emerald-50"
-                          aria-label={`Revisar solicitud ${row.applicationNumber}`}>Revisar</button>}</td>
+                        <td className="px-6 py-4 text-center">{row.installmentCount} meses</td>
+                        <td className="px-6 py-4 text-center"><span className={`rounded-full px-3 py-1 text-sm ${statusStyles[row.status]}`}>{statusLabels[row.status]}</span></td>
+                        <td className="px-6 py-4 text-center">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
+                            {canRead && <button type="button"
+                              onClick={() => { setNotice(''); setSelected({ session: user, item }); }}
+                              className="rounded-lg border border-emerald-200 px-3 py-2 text-sm text-emerald-700 hover:bg-emerald-50"
+                              aria-label={`Revisar solicitud ${row.applicationNumber}`}>Revisar</button>}
+                            {row.status === 'APPROVED' && <button type="button" className="ml-2 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                              onClick={() => setPreview({ session: user, code: row.applicationCode })}
+                              aria-label={`Ver propuesta de cronograma ${row.applicationNumber}`}>Propuesta</button>}
+                            {row.status === 'APPROVED' && <button type="button" className="ml-2 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                              onClick={() => setFormalization({ session: user, code: row.applicationCode, mode: 'view' })}>Ver crédito</button>}
+                            {row.status === 'APPROVED' && user?.permissions.includes('credit-applications:resolve') && <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                              onClick={() => setFormalization({ session: user, code: row.applicationCode, mode: 'formalize' })}>Formalizar</button>}
+                          </div>
+                        </td>
                       </tr>;
                     })}
             </tbody>
@@ -184,6 +207,10 @@ export default function Creditos() {
         {current?.data && <ListPagination total={current.data.totalElements} page={page} pageSize={10} onPageChange={setPage} />}
       </div>
       <ModalNuevoCredito key={`${user?.id}:${user?.branchId}`} isOpen={open && canCreate} onClose={() => setOpen(false)} onCreated={() => setRevision(value => value + 1)} />
+      {preview?.session === user && canRead && <ModalPropuestaCronograma key={`${preview.code}:${user?.id}:${user?.branchId}`}
+        applicationCode={preview.code} onClose={() => setPreview(null)} />}
+      {formalization?.session === user && canRead && <ModalFormalizarCredito key={`${formalization.code}:${formalization.mode}:${user?.id}`}
+        code={formalization.code} mode={formalization.mode} onClose={() => setFormalization(null)} />}
       {selectedItem && canRead && <ModalAprobarSolicitud
         key={`${selectedItem.application.applicationCode}:${user?.id}:${user?.branchId}`}
         applicationCode={selectedItem.application.applicationCode}

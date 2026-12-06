@@ -22,7 +22,7 @@ export type CreditApplication = {
     compensatoryInterestRate: number;
     installmentCount: number;
     status: ApplicationStatus;
-    resolvedAt: string | null;
+    resolvedAt: string | number | null;
     resolvedBy: number | null;
     rejectionReason: string | null
 };
@@ -82,7 +82,72 @@ export type CreditSimulationResponse = {
     estimatedMonthlyInstallment: number;
 };
 
+/** Distribucion preliminar calculada con los terminos guardados de una solicitud aprobada. */
+export type SchedulePreview = {
+    applicationCode: string;
+    applicationNumber: string;
+    currency: 'PEN' | 'USD';
+    financedAmount: number;
+    compensatoryInterestRate: number;
+    totalInterest: number;
+    totalAmount: number;
+    installments: {
+        number: number;
+        principalAmount: number;
+        interestAmount: number;
+        amount: number;
+        outstandingPrincipal: number
+    }[];
+};
+
+/** Credito y cuotas persistidos; el saldo no incluye mora. */
+export type FormalizedCredit = {
+    creditCode: string;
+    creditNumber: string;
+    applicationCode: string;
+    currency: 'PEN' | 'USD';
+    financedAmount: number;
+    compensatoryInterestRate: number;
+    moratoryInterestRate: number;
+    contractSignedAt: string | number;
+    status: 'ACTIVE' | 'IN_ARREARS' | 'PAID_OFF';
+    installments: {
+        number: number;
+        dueDate: string | [number, number, number];
+        principalAmount: number;
+        interestAmount: number;
+        amount: number;
+        outstandingPrincipal: number;
+        balance: number
+    }[];
+};
+
 export const creditApplicationsApi = {
+    /** Consulta unicamente el responsable de una solicitud visible en la sucursal. */
+    async getResolver(applicationCode: string, signal?: AbortSignal): Promise<{ resolvedBy: number | null; name: string | null }> {
+        return (await api.get<{ resolvedBy: number | null; name: string | null }>(
+            `/credit-applications/${encodeURIComponent(applicationCode)}/resolver`, { signal }
+        )).data;
+    },
+
+    /** Consulta el credito y las cuotas guardados en la sucursal. */
+    async getFormalizedCredit(code: string, signal?: AbortSignal): Promise<FormalizedCredit> {
+        return (await api.get<FormalizedCredit>(`/credit-applications/${encodeURIComponent(code)}/formalized-credit`, { signal })).data;
+    },
+
+    /** Registra la formalizacion declarada por el operador. */
+    async formalize(code: string, contractSignedAt: string, firstDueDate: string): Promise<FormalizedCredit> {
+        return (await api.post<FormalizedCredit>(`/credit-applications/${encodeURIComponent(code)}/formalized-credit`,
+            { contractSignedAt, firstDueDate, signedContractConfirmed: true })).data;
+    },
+
+    /** Consulta la propuesta sin registrar un credito ni modificar la solicitud. */
+    async schedulePreview(applicationCode: string, signal?: AbortSignal): Promise<SchedulePreview> {
+        return (await api.get<SchedulePreview>(
+            `/credit-applications/${encodeURIComponent(applicationCode)}/schedule-preview`, { signal }
+        )).data;
+    },
+
     /** Relee el estado actual dentro de la sucursal autenticada. */
     async get(applicationCode: string): Promise<CreditApplication> {
         return (await api.get<CreditApplication>(

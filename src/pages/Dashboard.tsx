@@ -1,105 +1,277 @@
-import type { JSX } from 'react';
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { AlertCircle, DollarSign, Download, RefreshCw, TrendingUp, Users } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
-import {
-  DollarSign,
-  Users,
-  AlertCircle,
-  TrendingUp,
-  Download
-} from 'lucide-react';
+import { dashboardApi } from '../api/dashboardApi';
+import type { DashboardPaymentPage, DashboardSummary } from '../api/dashboardApi';
+import type { PaymentCurrency, PaymentMethod } from '../api/collectionsApi';
+import { apiErrorMessage } from '../api/http';
+import ListPagination from '../components/ListPagination';
+import { canAccessModule } from '../security/moduleAccess';
+import { useAuthStore } from '../stores/authStore';
+import { formatCollectionAmount } from '../utils/collectionsFormat';
+import { formatCreditDueDate, formatCreditResolution } from '../utils/creditDates';
+import { downloadDashboardReport } from '../utils/dashboardReport';
 
-// Datos simulados de los ultimos 6 meses
-const data = [
-  { name: 'Ene', ventas: 4000 },
-  { name: 'Feb', ventas: 3000 },
-  { name: 'Mar', ventas: 5000 },
-  { name: 'Abr', ventas: 2780 },
-  { name: 'May', ventas: 6890 },
-  { name: 'Jun', ventas: 4390 },
-];
+const countFormat = new Intl.NumberFormat('es-PE');
+const monthFormat = new Intl.DateTimeFormat('es-PE', { month: 'short', year: '2-digit', timeZone: 'UTC' });
+const methods: Record<PaymentMethod, string> = { CASH: 'Efectivo', TRANSFER: 'Transferencia', YAPE: 'Yape' };
+const pageSize = 20;
+const actionStyle = 'inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 font-medium text-slate-700 shadow-sm hover:bg-slate-50';
 
+/**
+ * Muestra la actividad de la sucursal según los permisos efectivos de lectura.
+ * @author DarwinG
+ */
 export default function Dashboard() {
-  return (
-    <div className="p-6 space-y-6">
-      {/* Encabezado con Boton de Exportacion */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-800">Panel de Control</h1>
-          <p className="text-slate-500">Bienvenido al sistema de gestión de créditos vehiculares</p>
+    const user = useAuthStore(state => state.user);
+    if (!user) return null;
+    const canReadCredit = canAccessModule('creditos', user.permissions);
+    const canReadPayments = canAccessModule('cobranza', user.permissions);
+    return (
+        <BranchDashboard
+            key={`${user.id}-${user.branchId}-${canReadCredit}-${canReadPayments}`}
+            branchName={user.branchName}
+            canReadDashboard={canReadCredit || canReadPayments}
+        />
+    );
+}
+
+function BranchDashboard({ branchName, canReadDashboard }: { branchName: string; canReadDashboard: boolean }) {
+    const [summary, setSummary] = useState<DashboardSummary | null>(null);
+    const [error, setError] = useState('');
+    const [revision, setRevision] = useState(0);
+    const [showHistory, setShowHistory] = useState(false);
+
+    useEffect(() => {
+        if (!canReadDashboard) return;
+        const controller = new AbortController();
+        dashboardApi.summary(controller.signal)
+            .then(data => {
+                if (!controller.signal.aborted) setSummary(data);
+            })
+            .catch(failure => {
+                if (!controller.signal.aborted) setError(apiErrorMessage(failure));
+            });
+        return () => controller.abort();
+    }, [canReadDashboard, revision]);
+
+    function refresh() {
+        setSummary(null);
+        setError('');
+        setRevision(value => value + 1);
+    }
+
+    const credit = summary?.credit;
+    const collections = summary?.collections;
+    const hasIndicators = Boolean(credit || collections);
+    return (
+        <div className="space-y-6 p-4 sm:p-6">
+            <header className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                    <h1 className="text-2xl font-bold text-slate-800">Panel de Control</h1>
+                    <p className="text-slate-500">
+                        {branchName}{summary && ` · ${formatCreditDueDate(summary.date)}`}
+                    </p>
+                </div>
+                {canReadDashboard && (
+                    <div className="flex flex-wrap gap-2">
+                        <button type="button" onClick={refresh} className={actionStyle}>
+                            <RefreshCw size={18} aria-hidden="true" /> {error ? 'Reintentar' : 'Actualizar'}
+                        </button>
+                        <button type="button" disabled={!hasIndicators}
+                            onClick={() => summary && downloadDashboardReport(summary, branchName)}
+                            className={actionStyle + ' disabled:cursor-not-allowed disabled:opacity-50'}>
+                            <Download size={18} aria-hidden="true" /> Exportar Reporte
+                        </button>
+                    </div>
+                )}
+            </header>
+
+            {!canReadDashboard && <p className="text-slate-600">Tu rol no tiene acceso a los indicadores de Créditos ni de Cobranza.</p>}
+            {canReadDashboard && !summary && !error && <p role="status" className="text-slate-600">Cargando indicadores…</p>}
+            {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
+
+            {hasIndicators && (
+                <div className={`grid grid-cols-1 gap-6 sm:grid-cols-2 ${credit && collections ? 'xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]' : ''}`}>
+                    {credit && <KPICard title="Créditos Activos" value={countFormat.format(credit.activeCredits)}
+                        icon={<Users className="text-blue-600" aria-hidden="true" />} />}
+                    {collections && (
+                        <KPICard title="Ingresos del Mes" icon={<DollarSign className="text-emerald-600" aria-hidden="true" />}
+                            value={collections.monthlyIncome.length ? collections.monthlyIncome.map(total => (
+                                <span key={total.currency} className="block">{formatCollectionAmount(total.amount, total.currency).replaceAll('\u00a0', ' ')}</span>
+                            )) : formatCollectionAmount(0, 'PEN')} />
+                    )}
+                    {collections && <KPICard title="Cuotas en Mora" value={countFormat.format(collections.overdueInstallments)}
+                        icon={<AlertCircle className="text-red-600" aria-hidden="true" />} />}
+                    {credit && <KPICard title="Ventas Totales" value={countFormat.format(credit.totalSales)}
+                        icon={<TrendingUp className="text-purple-600" aria-hidden="true" />} />}
+                </div>
+            )}
+
+            {hasIndicators && (
+                <div className={`grid gap-6 ${credit && collections ? 'lg:grid-cols-3' : ''}`}>
+                    {credit && <div className={collections ? 'min-w-0 lg:col-span-2' : 'min-w-0'}>
+                        <SalesChart sales={credit.monthlySales} />
+                    </div>}
+                    {collections && (
+                        <section className="flex min-w-0 flex-col justify-between rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+                            <div>
+                                <h2 className="mb-4 font-bold text-slate-800">Últimas Cobranzas</h2>
+                                {!collections.recentPayments.length && <p className="text-sm text-slate-600">Todavía no hay pagos registrados.</p>}
+                                <ul className="space-y-3">
+                                    {collections.recentPayments.map(payment => (
+                                        <li key={payment.code} className="flex items-center justify-between gap-3 border-b border-slate-50 py-2.5 last:border-0">
+                                            <div className="min-w-0 break-words">
+                                                <p className="text-sm font-semibold text-slate-800">{payment.customerName ?? 'Cliente no disponible'}</p>
+                                                <p className="mt-0.5 text-xs text-slate-500">{formatCreditResolution(payment.paidAt)}</p>
+                                            </div>
+                                            <span className="shrink-0 rounded-lg bg-emerald-50 px-2 py-1 text-sm font-bold text-emerald-700">
+                                                {formatCollectionAmount(payment.amount, payment.currency)}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                            <button type="button" aria-expanded={showHistory}
+                                onClick={() => setShowHistory(value => !value)}
+                                className="mt-4 w-full border-t border-slate-100 pt-3 text-center text-sm font-medium text-emerald-700 hover:underline">
+                                {showHistory ? 'Ocultar historial' : 'Ver todas las transacciones'}
+                            </button>
+                        </section>
+                    )}
+                </div>
+            )}
+
+            {collections && showHistory && <PaymentHistory />}
         </div>
-        <button type="button" disabled title="No disponible en demostración"
-          className="bg-white text-slate-700 border border-slate-200 px-4 py-2 rounded-lg flex items-center gap-2 font-medium shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
-          <Download size={18} className="text-slate-500" /> Exportar Reporte
-        </button>
-      </div>
+    );
+}
 
-      {/* Tarjetas KPI */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <KPICard title="Créditos Activos" value="124" icon={<Users className="text-blue-600" />} />
-        <KPICard title="Ingresos del Mes" value="S/ 45,200" icon={<DollarSign className="text-emerald-600" />} />
-        <KPICard title="Cuotas en Mora" value="8" icon={<AlertCircle className="text-red-600" />} />
-        <KPICard title="Ventas Totales" value="210" icon={<TrendingUp className="text-purple-600" />} />
-      </div>
-
-      {/* Gráfico y Actividad Reciente */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-          <h2 className="font-bold text-slate-800 mb-6">Evolución de Ventas (S/)</h2>
-          <div className="h-80 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} stroke="#94a3b8" fontSize={12} />
-                <YAxis axisLine={false} tickLine={false} stroke="#94a3b8" fontSize={12} />
-                <Tooltip cursor={{ fill: '#f8fafc' }} />
-                <Bar dataKey="ventas" radius={[4, 4, 0, 0]}>
-                  {data.map((_entry, index) => (
-                    <Cell key={`cell-${index}`} fill={index === data.length - 1 ? '#059669' : '#cbd5e1'} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between">
-          <div>
-            <h2 className="font-bold text-slate-800 mb-4">Últimas Cobranzas</h2>
-            <div className="space-y-3">
-              <ActividadItem nombre="Juan Pérez" monto="S/ 850" fecha="Hoy, 04:30 PM" />
-              <ActividadItem nombre="María López" monto="S/ 1,200" fecha="Ayer, 11:15 AM" />
-              <ActividadItem nombre="Carlos Ruiz" monto="S/ 950" fecha="Ayer, 09:00 AM" />
+function KPICard({ title, value, icon }: { title: string; value: ReactNode; icon: ReactNode }) {
+    return (
+        <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="shrink-0 rounded-lg bg-slate-50 p-3">{icon}</div>
+            <div className="min-w-0">
+                <p className="text-sm font-medium text-slate-500">{title}</p>
+                <p className="mt-0.5 break-words text-2xl font-bold text-slate-800">{value}</p>
             </div>
-          </div>
-          <button type="button" disabled title="No disponible en demostración" className="w-full text-center text-sm font-medium text-emerald-600 mt-4 pt-3 border-t border-slate-100 disabled:opacity-50 disabled:cursor-not-allowed">
-            Ver todas las transacciones
-          </button>
         </div>
-      </div>
-    </div>
-  );
+    );
 }
 
-function KPICard({ title, value, icon }: { title: string, value: string, icon: JSX.Element }) {
-  return (
-    <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4">
-      <div className="p-3 bg-slate-50 rounded-lg">{icon}</div>
-      <div>
-        <p className="text-sm text-slate-500 font-medium">{title}</p>
-        <h3 className="text-2xl font-bold text-slate-800 mt-0.5">{value}</h3>
-      </div>
-    </div>
-  );
+function SalesChart({ sales }: { sales: NonNullable<DashboardSummary['credit']>['monthlySales'] }) {
+    const [currency, setCurrency] = useState<PaymentCurrency>(() =>
+        !sales.some(sale => sale.pen > 0) && sales.some(sale => sale.usd > 0) ? 'USD' : 'PEN'
+    );
+    const data = sales.map(sale => ({
+        month: monthFormat.format(new Date(sale.month + 'T00:00:00Z')),
+        amount: currency === 'PEN' ? sale.pen : sale.usd,
+    }));
+
+    return (
+        <section className="h-full rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-bold text-slate-800">Evolución de Ventas</h2>
+                <select aria-label="Moneda de ventas" value={currency}
+                    onChange={event => setCurrency(event.target.value === 'USD' ? 'USD' : 'PEN')}
+                    className="rounded-md border border-slate-200 bg-white px-2 py-1 text-sm text-slate-700">
+                    <option value="PEN">Soles (PEN)</option>
+                    <option value="USD">Dólares (USD)</option>
+                </select>
+            </div>
+            <div className="h-80 w-full">
+                {data.every(item => item.amount === 0) ? (
+                    <p className="flex h-full items-center justify-center text-center text-sm text-slate-600">
+                        No hay ventas en {currency} durante los últimos seis meses.
+                    </p>
+                ) : (
+                    <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                        <BarChart data={data} accessibilityLayer aria-label={`Ventas de los últimos seis meses en ${currency}`}>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                            <XAxis dataKey="month" axisLine={false} tickLine={false} stroke="#64748b" fontSize={12} />
+                            <YAxis axisLine={false} tickLine={false} stroke="#64748b" fontSize={12} width="auto" />
+                            <Tooltip cursor={{ fill: '#f8fafc' }}
+                                formatter={value => formatCollectionAmount(Number(value), currency)} />
+                            <Bar name="Ventas" dataKey="amount" radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                                {data.map((item, index) => (
+                                    <Cell key={item.month} fill={index === data.length - 1 ? '#059669' : '#cbd5e1'} />
+                                ))}
+                            </Bar>
+                        </BarChart>
+                    </ResponsiveContainer>
+                )}
+            </div>
+        </section>
+    );
 }
 
-function ActividadItem({ nombre, monto, fecha }: { nombre: string, monto: string, fecha: string }) {
-  return (
-    <div className="flex justify-between items-center py-2.5 border-b border-slate-50 last:border-0">
-      <div>
-        <p className="text-sm font-semibold text-slate-800">{nombre}</p>
-        <p className="text-xs text-slate-400 mt-0.5">{fecha}</p>
-      </div>
-      <span className="text-sm font-bold text-emerald-600 bg-emerald-50 px-2 py-1 rounded-lg">{monto}</span>
-    </div>
-  );
+function PaymentHistory() {
+    const [page, setPage] = useState(0);
+    const [revision, setRevision] = useState(0);
+    const [result, setResult] = useState<DashboardPaymentPage | null>(null);
+    const [error, setError] = useState('');
+
+    useEffect(() => {
+        const controller = new AbortController();
+        dashboardApi.payments(page, pageSize, controller.signal)
+            .then(data => {
+                if (!controller.signal.aborted) setResult(data);
+            })
+            .catch(failure => {
+                if (!controller.signal.aborted) setError(apiErrorMessage(failure));
+            });
+        return () => controller.abort();
+    }, [page, revision]);
+
+    return (
+        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-labelledby="dashboard-payment-history">
+            <h2 id="dashboard-payment-history" className="p-6 font-bold text-slate-800">Historial de cobranzas</h2>
+            {!result && !error && <p role="status" className="px-6 pb-6 text-sm text-slate-600">Cargando historial…</p>}
+            {error && (
+                <div className="space-y-3 px-6 pb-6">
+                    <p role="alert" className="text-sm text-rose-800">{error}</p>
+                    <button type="button" className={actionStyle} onClick={() => {
+                        setError('');
+                        setRevision(value => value + 1);
+                    }}>Reintentar historial</button>
+                </div>
+            )}
+            {result && (
+                <>
+                    {!result.items.length ? (
+                        <p className="px-6 pb-6 text-sm text-slate-600">No hay pagos en esta página.</p>
+                    ) : (
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left text-sm">
+                                <thead className="bg-slate-50 text-slate-600">
+                                    <tr>
+                                        {['Fecha', 'Cliente', 'Crédito', 'Cuota', 'Medio', 'Importe'].map(title =>
+                                            <th key={title} scope="col" className="px-5 py-3">{title}</th>
+                                        )}
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                    {result.items.map(payment => (
+                                        <tr key={payment.code}>
+                                            <td className="whitespace-nowrap px-5 py-3">{formatCreditResolution(payment.paidAt)}</td>
+                                            <td className="px-5 py-3">{payment.customerName ?? 'Cliente no disponible'}</td>
+                                            <td className="px-5 py-3">{payment.creditNumber}</td>
+                                            <td className="px-5 py-3">{payment.installmentNumber}</td>
+                                            <td className="px-5 py-3">{methods[payment.method]}</td>
+                                            <td className="whitespace-nowrap px-5 py-3 font-medium">{formatCollectionAmount(payment.amount, payment.currency)}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                    <ListPagination total={result.totalElements} page={page} pageSize={pageSize} onPageChange={next => {
+                        setResult(null);
+                        setPage(next);
+                    }} />
+                </>
+            )}
+        </section>
+    );
 }

@@ -161,13 +161,22 @@ export default function Inventario() {
       {loading ? <p role="status">Cargando vehículos…</p> : current?.data && <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm text-slate-700">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500"><tr><th className="px-6 py-3.5">Unidad</th><th className="px-6 py-3.5">Modelo</th><th className="px-6 py-3.5">Identificadores (VIN / Motor)</th><th className="px-6 py-3.5">Precio ref.</th><th className="px-6 py-3.5">Estado</th>{canWrite && <th className="px-6 py-3.5 text-center">Acciones</th>}</tr></thead>
+            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-6 py-3.5">Unidad</th>
+                <th className="px-6 py-3.5">Modelo</th>
+                <th className="px-6 py-3.5">Identificadores (VIN / Motor)</th>
+                <th className="px-6 py-3.5">Precio ref.</th>
+                <th className="px-6 py-3.5 text-center">Estado</th>
+                {canWrite && <th className="px-6 py-3.5 text-center">Acciones</th>}
+              </tr>
+            </thead>
             <tbody className="divide-y divide-slate-200">{pageRows.map(row => <tr key={row.id} className="hover:bg-slate-50/70">
               <td className="px-6 py-4"><p className="font-semibold text-slate-800">{row.vehicleType}</p><p className="mt-0.5 text-xs text-slate-400">{row.brand}</p></td>
               <td className="px-6 py-4"><p>{row.model}</p><p className="mt-0.5 text-xs text-slate-400">{row.manufacturingYear} · {row.color}</p></td>
               <td className="px-6 py-4"><p className="flex items-center gap-2 font-mono text-xs"><ShieldCheck size={14} className="shrink-0 text-slate-400" />{row.chassisNumber || 'Sin chasis'}</p><p className="mt-1 font-mono text-xs text-slate-400">Motor: {row.engineNumber || 'Sin motor'}</p></td>
               <td className="whitespace-nowrap px-6 py-4 font-semibold text-slate-800">{formatAmount(row.referencePrice)}</td>
-              <td className="px-6 py-4"><span className={`inline-flex items-center rounded-full border px-3 py-0.5 text-xs font-medium ${statusStyles[row.status]}`}>{statusLabels[row.status]}</span></td>
+              <td className="px-6 py-4 text-center"><span className={`inline-flex items-center rounded-full border px-3 py-0.5 text-xs font-medium ${statusStyles[row.status]}`}>{statusLabels[row.status]}</span></td>
               {canWrite && <td className="px-6 py-4 text-center">{row.status === 'AVAILABLE' && <button type="button" aria-label={`Editar vehículo: ${row.brand} ${row.model}`} title="Editar vehículo" onClick={() => edit(row.vehicleCode, `${row.brand} ${row.model}`)} className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-emerald-50 hover:text-emerald-600"><Edit size={18} /></button>}</td>}
             </tr>)}
             </tbody>

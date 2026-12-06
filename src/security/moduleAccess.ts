@@ -1,18 +1,18 @@
 import type { Permission } from '../api/securityApi';
 
-/** 
- * Política compartida por menú y rutas. 
- * @author DarwinG 
+/**
+ * Política compartida por menú y rutas.
+ * @author DarwinG
  */
 interface ModuleRule {
     enabled: boolean;
     requiredPermission?: Permission;
+    anyPermission?: readonly Permission[];
 }
 
 /**
- * Los módulos integrados requieren su permiso. Por decisión del usuario,
- * las maquetas permanecen visibles a sesiones autenticadas y no otorgan
- * permisos de API. Dashboard es la portada de demostración.
+ * Las rutas y el menú comparten sus requisitos de lectura.
+ * El dashboard es la portada y filtra los indicadores por permiso de lectura.
  * @author DarwinG
  */
 export const MODULE_ACCESS = {
@@ -22,10 +22,10 @@ export const MODULE_ACCESS = {
     inventario: { enabled: true, requiredPermission: 'vehicles:read' },
     usuarios: { enabled: true, requiredPermission: 'security:users:read' },
     sucursales: { enabled: true, requiredPermission: 'security:branches:read' },
-    cobranza: { enabled: true },
-    caja: { enabled: true },
-    reportes: { enabled: true },
-    configuracion: { enabled: true },
+    cobranza: { enabled: true, requiredPermission: 'payments:read' },
+    caja: { enabled: true, requiredPermission: 'cash:read' },
+    reportes: { enabled: true, anyPermission: ['credit-applications:read', 'payments:read'] },
+    configuracion: { enabled: true, requiredPermission: 'settings:read' },
 } as const satisfies Record<string, ModuleRule>;
 
 export type ModuleId = keyof typeof MODULE_ACCESS;
@@ -41,5 +41,7 @@ export function canAccessModule(moduleId: ModuleId, permissions: readonly string
     if (permissions === undefined)
         return false;
     const rule: ModuleRule = MODULE_ACCESS[moduleId];
-    return rule.enabled && (rule.requiredPermission === undefined || permissions.includes(rule.requiredPermission));
+    return rule.enabled
+        && (rule.requiredPermission === undefined || permissions.includes(rule.requiredPermission))
+        && (rule.anyPermission === undefined || rule.anyPermission.some(permission => permissions.includes(permission)));
 }

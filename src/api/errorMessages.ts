@@ -5,12 +5,12 @@
  */
 export const ERROR_MESSAGES = {
     IDENTITY_DOCUMENT_INVALID: 'El DNI debe tener exactamente ocho dígitos.',
-    IDENTITY_NOT_FOUND: 'No se encontraron datos para este DNI. Verifica el documento.',
-    IDENTITY_LOOKUP_DISABLED: 'La consulta de DNI no está habilitada. Puedes ingresar el nombre manualmente.',
-    IDENTITY_RATE_LIMITED: 'Espera un momento antes de volver a consultar el DNI.',
+    IDENTITY_NOT_FOUND: 'No se encontraron datos para este documento. Verifica el número.',
+    IDENTITY_LOOKUP_DISABLED: 'La consulta de documentos no está habilitada. Puedes ingresar el nombre manualmente.',
+    IDENTITY_RATE_LIMITED: 'Espera un momento antes de volver a consultar el documento.',
     IDENTITY_QUOTA_EXHAUSTED: 'Se alcanzó el límite de consultas. Puedes ingresar el nombre manualmente.',
-    IDENTITY_PROVIDER_UNAVAILABLE: 'No se pudo consultar el DNI. Puedes reintentar o ingresar el nombre manualmente.',
-    IDENTITY_PROVIDER_TIMEOUT: 'La consulta de DNI tardó demasiado. Puedes reintentar o ingresar el nombre manualmente.',
+    IDENTITY_PROVIDER_UNAVAILABLE: 'No se pudo consultar el documento. Puedes reintentar o ingresar el nombre manualmente.',
+    IDENTITY_PROVIDER_TIMEOUT: 'La consulta del documento tardó demasiado. Puedes reintentar o ingresar el nombre manualmente.',
     IDENTITY_PROVIDER_INVALID_RESPONSE: 'No se pudieron validar los datos de la consulta. Ingresa el nombre manualmente.',
     USER_NOT_FOUND: 'No se encontró el usuario.',
     USER_ALREADY_EXISTS: 'Ya existe un usuario con ese correo electrónico.',
@@ -42,8 +42,11 @@ export const ERROR_MESSAGES = {
     CREDIT_APPLICATION_INVALID_DOWN_PAYMENT: 'La cuota inicial debe ser mayor o igual a cero y menor que el precio del vehículo.',
     CREDIT_APPLICATION_INVALID_FINANCED_AMOUNT: 'El monto financiado no es válido. Revisa el precio y la cuota inicial.',
     CREDIT_APPLICATION_INVALID_COMPENSATORY_INTEREST_RATE: 'La tasa de interés de la solicitud no es válida.',
-    CREDIT_APPLICATION_INVALID_INSTALLMENT_COUNT: 'Selecciona un plazo entre 1 y 12 meses.',
+    CREDIT_APPLICATION_INVALID_INSTALLMENT_COUNT: 'Selecciona un plazo dentro del límite vigente.',
     CREDIT_APPLICATION_UNFEASIBLE_INSTALLMENTS: 'El monto financiado es demasiado bajo para este plazo. Ajusta la cuota inicial o el número de cuotas.',
+    CREDIT_APPLICATION_PREVIEW_REQUIRES_APPROVAL: 'La solicitud ya no está aprobada. Actualiza el listado antes de consultar la propuesta.',
+    CREDIT_APPLICATION_ALREADY_FORMALIZED: 'La solicitud ya tiene un crédito. Consulta el crédito guardado.',
+    CREDIT_FORMALIZATION_INVALID_DATES: 'Revisa la firma y la primera fecha: debe ser posterior a la firma y no puede ser domingo.',
     CREDIT_APPLICATION_NOT_FOUND: 'No se encontró la solicitud de crédito en tu sucursal.',
     CREDIT_NOT_FOUND: 'No se encontró el crédito.',
     CREDIT_ALREADY_CANCELLED: 'El crédito ya está cancelado.',
@@ -56,12 +59,33 @@ export const ERROR_MESSAGES = {
     INSTALLMENT_INVALID_OUTSTANDING_PRINCIPAL: 'El saldo de capital no es válido.',
     PAYMENT_NOT_FOUND: 'No se encontró el pago.',
     PAYMENT_ALREADY_APPLIED: 'El pago ya fue aplicado.',
+    PAYMENT_INVALID_AMOUNT: 'Ingresa un importe positivo con hasta dos decimales.',
+    PAYMENT_EXCEEDS_BALANCE: 'El importe supera el saldo contractual disponible. Actualiza la cartera.',
+    PAYMENT_INSTALLMENT_NOT_DUE: 'Solo se pueden cobrar cuotas que vencen hoy o están vencidas.',
+    PAYMENT_METHOD_INVALID: 'El efectivo y Yape se registran en soles. Ingresa el número de operación para Yape o transferencia.',
+    PAYMENT_REQUEST_CONFLICT: 'Esta solicitud ya se usó con otros datos. Revisa el pago registrado.',
+    PAYMENT_CASH_SESSION_REQUIRED: 'Abre la caja de tu sucursal para recibir efectivo.',
     CASH_TRANSACTION_NOT_FOUND: 'No se encontró el movimiento de caja.',
+    CASH_SESSION_NOT_FOUND: 'No se encontró la sesión de caja.',
+    CASH_SESSION_ALREADY_OPEN: 'Tu sucursal ya tiene una caja abierta. Cancela y vuelve a consultar.',
+    CASH_SESSION_CLOSED: 'Esta sesión de caja ya está cerrada. Cancela y vuelve a consultar.',
+    CASH_INSUFFICIENT_BALANCE: 'El egreso supera el efectivo disponible en esta sesión.',
+    CASH_REQUEST_CONFLICT: 'Ya se guardó una operación con esta referencia. Cancela y revisa los movimientos.',
+    CASH_MOVEMENTS_CHANGED: 'Se registraron movimientos después de iniciar el arqueo. Cancela y vuelve a revisar el saldo antes de contar el efectivo.',
+    REPORT_EXPORT_LIMIT_EXCEEDED: 'La exportación admite hasta 10 000 filas. Ajusta las fechas y vuelve a consultar.',
     VALIDATION_ERROR: 'Revisa los datos ingresados. Hay campos faltantes o inválidos.',
     RESOURCE_NOT_FOUND: 'No se encontró el recurso solicitado.',
     RESOURCE_ALREADY_EXISTS: 'Ya existe un registro con esos datos.',
     UNAUTHORIZED: 'Tu sesión no es válida o ha expirado. Inicia sesión nuevamente.',
     FORBIDDEN: 'No tienes permiso para realizar esta operación.',
+    CONTRACT_TEMPLATE_INVALID: 'Revisa el tipo de contrato, el tamaño y los campos de la plantilla Word.',
+    CONTRACT_TEMPLATE_PREVIEW_UNAVAILABLE: 'No se pudo generar la muestra PDF. Intenta nuevamente o consulta al administrador.',
+    CREDIT_CONTRACT_UNAVAILABLE: 'Revisa los requisitos de emisión de esta solicitud.',
+    CREDIT_CONTRACT_DATES_INVALID: 'Revisa las fechas de firma y el primer vencimiento del Anexo A.',
+    CREDIT_CONTRACT_FIELDS_INVALID: 'Completa los datos requeridos y revisa los importes y correos.',
+    CREDIT_CONTRACT_SIGNATURE_INVALID: 'Confirma la copia firmada y comprueba que su fecha coincida con la impresa.',
+    CREDIT_CONTRACT_PDF_INVALID: 'Adjunta el PDF completo, legible y sin contraseña.',
+    CREDIT_CONTRACT_ALREADY_ARCHIVED: 'Esta revisión ya tiene una copia firmada archivada para ese contrato.',
     CONCURRENT_MODIFICATION: 'El registro cambió mientras lo editabas. Actualízalo antes de guardar.',
     DATA_INTEGRITY_CONFLICT: 'La operación entra en conflicto con los datos existentes.',
     INTERNAL_ERROR: 'No se pudo procesar la solicitud. Intenta nuevamente más tarde.',
@@ -72,7 +96,8 @@ export const ERROR_MESSAGES = {
  * @author DarwinG 
  */
 export const UI_MESSAGES = {
-    INVALID_IDENTITY_RESPONSE: 'No se pudieron validar los datos de la consulta de DNI.',
+    REPORT_EXPORT_LIMIT_EXCEEDED: ERROR_MESSAGES.REPORT_EXPORT_LIMIT_EXCEEDED,
+    INVALID_IDENTITY_RESPONSE: 'No se pudieron validar los datos del documento consultado.',
     VEHICLE_EDIT_BLOCKED: 'El vehículo ya está reservado o vendido. Cierra el formulario y actualiza el inventario.',
     SERVICE_UNAVAILABLE: 'Servicio no disponible. Revisa tu conexión e intenta nuevamente más tarde.',
     TIMEOUT: 'El servicio tardó demasiado en responder. Intenta nuevamente más tarde.',
@@ -109,10 +134,10 @@ export interface ApiFailure {
 }
 
 /**
- * Traduce por código, con respaldo por estado HTTP. Una respuesta de proxy
- * sin contrato puede contener HTML, estar vacía o usar un estado 500.
+ * Traduce por codigo, con respaldo por estado HTTP. Una respuesta de proxy
+ * sin contrato puede contener HTML, estar vacia o usar un estado 500.
  * @param failure clasificación del fallo; no se utiliza message del servidor
- * @returns texto seguro en español
+ * @returns texto seguro en espanol
  * @author DarwinG
  */
 export function userMessageForFailure(failure: ApiFailure): string {
@@ -128,6 +153,8 @@ export function userMessageForFailure(failure: ApiFailure): string {
     if (['ECONNABORTED', 'ETIMEDOUT'].includes(failure.transportCode ?? '') ||
         failure.status === 408 || failure.status === 504)
         return UI_MESSAGES.TIMEOUT;
+    if (failure.status === 503 && failure.errorCode === 'CONTRACT_TEMPLATE_PREVIEW_UNAVAILABLE')
+        return ERROR_MESSAGES.CONTRACT_TEMPLATE_PREVIEW_UNAVAILABLE;
     if (!failure.hasResponse || failure.status === 502 || failure.status === 503)
         return UI_MESSAGES.SERVICE_UNAVAILABLE;
     if (failure.status === 500 && failure.errorCode !== 'INTERNAL_ERROR')

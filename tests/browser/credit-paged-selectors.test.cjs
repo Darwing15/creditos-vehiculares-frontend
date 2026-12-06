@@ -61,6 +61,10 @@ test('solicitud: selecciona más allá de la primera página y conserva la selec
                         expiresIn: 600
                     }
                 });
+            if (p.endsWith('/dashboard'))
+                return route.fulfill({ json: { date: '2026-11-18', credit: { activeCredits: 0, totalSales: 0, monthlySales: [] }, collections: null } });
+            if (p === '/api/settings/credit-limits')
+                return route.fulfill({ json: { maxInstallments: 12 } });
             if (p.endsWith('/auth/me')) return route.fulfill({ json: user });
             if (p.endsWith('/customers/page') || p.endsWith('/vehicles/page')) {
                 const isCustomer = p.endsWith('/customers/page');

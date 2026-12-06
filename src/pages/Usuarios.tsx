@@ -1,23 +1,56 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
     UserPlus, Search, Shield, Mail, MapPin,
     Edit2, CheckCircle, XCircle, ToggleLeft,
 } from 'lucide-react';
 import ModalNuevoUsuario from '../components/ModalNuevoUsuario';
 import ListPagination from '../components/ListPagination';
+import RolesPermisos from '../components/RolesPermisos';
 import { apiErrorMessage } from '../api/http';
-import { usersApi } from '../api/securityApi';
+import { PERMISSIONS, usersApi } from '../api/securityApi';
 import type {
     CreateUserRequest, UpdateUserRequest, UserResponse, UserPage, UserFilterOptions,
 } from '../api/securityApi';
 import { useAuthStore } from '../stores/authStore';
+
+export default function Usuarios() {
+    const session = useAuthStore(state => state.user);
+    const [params] = useSearchParams();
+    const showingRoles = params.get('seccion') === 'roles';
+    const administrator = session && PERMISSIONS.every(permission => session.permissions.includes(permission));
+
+    return (
+        <div className="space-y-6 p-6">
+            {administrator && (
+                <nav aria-label="Secciones de Usuarios" className="flex flex-wrap gap-x-5 border-b border-slate-200 text-sm font-medium">
+                    {[
+                        { label: 'Colaboradores', to: '/usuarios', current: !showingRoles },
+                        { label: 'Roles y permisos', to: '/usuarios?seccion=roles', current: showingRoles },
+                    ].map(({ label, to, current }) => (
+                        <Link key={to} to={to} aria-current={current ? 'page' : undefined}
+                            className={`border-b-2 px-2 pb-2 ${current ? 'border-emerald-600 text-emerald-800' : 'border-transparent text-slate-600 hover:text-emerald-800'}`}>
+                            {label}
+                        </Link>
+                    ))}
+                </nav>
+            )}
+            {showingRoles ? (administrator
+                ? <RolesPermisos session={session} />
+                : <div className="space-y-3">
+                    <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">Esta sección requiere permisos de administrador.</p>
+                    <Link className="text-sm font-medium text-emerald-800 underline" to="/usuarios">Volver a Colaboradores</Link>
+                </div>) : <DirectorioUsuarios />}
+        </div>
+    );
+}
 
 /**
  * Consulta y administra usuarios usando las respuestas reales de seguridad.
  * Consulta paginas y filtros administrativos con la sesion actual.
  * @author DarwinG
  */
-export default function Usuarios() {
+function DirectorioUsuarios() {
     const session = useAuthStore((state) => state.user);
     const permissions = session?.permissions;
     const canRead = permissions?.includes('security:users:read') === true;
@@ -43,11 +76,11 @@ export default function Usuarios() {
         error: string
     } | null>(null);
     const lifecycle = useRef({ version: 0 });
-    /** Registro seleccionado/setter; null distingue creación de edición. */
+    /** Registro seleccionado/setter; null distingue creacion de edicion. */
     const [usuarioEdicion, setUsuarioEdicion] = useState<UserResponse | null>(null);
     /** Estado/setter de una escritura; compartido para deshabilitar acciones mientras se espera. */
     const [saving, setSaving] = useState(false);
-    /** Mensaje/setter de consulta o escritura; presentarlo dentro del modal cuando está abierto. */
+    /** Mensaje/setter de consulta o escritura; presentarlo dentro del modal cuando esta abierto. */
     const [error, setError] = useState<string | null>(null);
     const [modalOpen, setModalOpen] = useState(false);
     const [modalSession, setModalSession] = useState<typeof session>(null);
@@ -207,7 +240,7 @@ export default function Usuarios() {
     };
 
     return (
-        <div className="space-y-6 p-6">
+        <div className="space-y-6">
             <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
                 <div>
                     <h1 className="text-2xl font-bold text-slate-800">Control de usuarios y permisos</h1>

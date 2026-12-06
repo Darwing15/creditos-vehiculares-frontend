@@ -50,7 +50,7 @@ export function createActivitySession(options: {
         try {
             await options.renew();
         } catch {
-            /* La expiración del JWT permanece activa. */
+            /* La expiracion del JWT permanece activa. */
         }
         finally {
             inFlight = false;

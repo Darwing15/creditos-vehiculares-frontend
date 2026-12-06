@@ -26,6 +26,12 @@ export const PERMISSIONS = [
     'credit-applications:read',
     'credit-applications:create',
     'credit-applications:resolve',
+    'cash:read',
+    'cash:write',
+    'payments:read',
+    'payments:write',
+    'settings:read',
+    'settings:write',
 ] as const;
 
 /**
@@ -284,29 +290,33 @@ export const branchesApi = resourceApi<
     BranchResponse, CreateBranchRequest, UpdateBranchRequest
 >('branches');
 
-/** Metadatos de roles existentes y operaciones de permisos añadidas por la propuesta. */
+/** Catálogo de roles y operaciones de administración de permisos. */
 export const rolesApi = {
     ...resourceApi<RoleResponse, CreateRoleRequest, UpdateRoleRequest>('roles'),
 
+    async permissionCatalog(signal?: AbortSignal): Promise<string[]> {
+        return (await api.get<string[]>('/security/roles/permissions', { signal })).data;
+    },
+
     /**
-     * Consulta permisos por el endpoint NUEVO separado de RoleResponse.
+     * Consulta los permisos vigentes de un rol.
      * @param id ID del rol consultado.
      * @returns Lista de códigos; no un objeto RoleResponse ni una página.
      */
-    async getPermissions(id: number): Promise<string[]> {
+    async getPermissions(id: number, signal?: AbortSignal): Promise<string[]> {
         return (
-            await api.get<string[]>(`/security/roles/${id}/permissions`)
+            await api.get<string[]>(`/security/roles/${id}/permissions`, { signal })
         ).data;
     },
 
     /**
-     * Reemplaza el conjunto de permisos mediante el endpoint NUEVO propuesto.
+     * Reemplaza el conjunto de permisos con valores del catálogo del servidor.
      * @param id ID del rol cuyo conjunto se modificará.
      * @param permissions Conjunto final seleccionado; [] solicita dejarlo sin permisos.
      * @returns Códigos persistidos; el backend comprueba manage-permissions y sus invariantes.
      * @remarks El payload es { permissions }, nunca se agrega al PUT de metadatos.
      */
-    async setPermissions(id: number, permissions: Permission[]): Promise<string[]> {
+    async setPermissions(id: number, permissions: string[]): Promise<string[]> {
         return (
             await api.put<string[]>(`/security/roles/${id}/permissions`, {
                 permissions,

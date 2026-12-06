@@ -42,6 +42,10 @@ test('solicitud: simula, bloquea errores, ignora respuestas tardías y reinicia 
                         expiresIn: 600
                     }
                 });
+            if (pathname.endsWith('/dashboard'))
+                return route.fulfill({ json: { date: '2026-11-18', credit: { activeCredits: 0, totalSales: 0, monthlySales: [] }, collections: null } });
+            if (pathname === '/api/settings/credit-limits')
+                return route.fulfill({ json: { maxInstallments: 5 } });
             if (pathname.endsWith('/auth/me'))
                 return route.fulfill({ json: user });
             if (pathname.endsWith('/auth/renew'))
@@ -127,6 +131,10 @@ test('solicitud: simula, bloquea errores, ignora respuestas tardías y reinicia 
         await page.getByRole('link', { name: 'Créditos' }).click();
         await page.getByRole('button', { name: 'Nueva solicitud' }).click();
         const dialog = page.getByRole('dialog');
+        const terms = dialog.locator('select').filter({ has: page.locator('option[value="5"]') });
+        await terms.waitFor();
+        assert.deepEqual(await terms.locator('option').allTextContents(), ['1 mes', '2 meses', '3 meses', '4 meses', '5 meses']);
+        assert.equal(await terms.inputValue(), '5');
         const submit = dialog.getByRole('button', { name: 'Registrar solicitud' });
         await dialog.getByLabel('Cliente solicitante', { exact: true }).selectOption('1');
         await dialog.getByLabel('Vehículo a financiar', { exact: true }).selectOption('2');
@@ -150,6 +158,7 @@ test('solicitud: simula, bloquea errores, ignora respuestas tardías y reinicia 
         assert.equal(submissions[0].downPayment, 2000);
         assert.equal(submissions[0].customerId, 1);
         assert.equal(submissions[0].vehicleId, 2);
+        assert.equal(submissions[0].installmentCount, 5);
         await page.getByRole('button', { name: 'Nueva solicitud' }).click();
         await dialog.getByLabel('Cliente solicitante', { exact: true }).waitFor();
         assert.equal(await dialog.getByLabel('Cliente solicitante', { exact: true }).inputValue(), '');
