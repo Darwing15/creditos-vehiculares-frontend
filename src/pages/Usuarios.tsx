@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
     UserPlus, Search, Shield, Mail, MapPin,
@@ -9,10 +10,16 @@ import ListPagination from '../components/ListPagination';
 import RolesPermisos from '../components/RolesPermisos';
 import { apiErrorMessage } from '../api/http';
 import { PERMISSIONS, usersApi } from '../api/securityApi';
-import type {
-    CreateUserRequest, UpdateUserRequest, UserResponse, UserPage, UserFilterOptions,
-} from '../api/securityApi';
+import type { CreateUserRequest, UpdateUserRequest, UserResponse } from '../api/securityApi';
 import { useAuthStore } from '../stores/authStore';
+
+const PAGE_SIZE = 10;
+const userQueryOptions = {
+    staleTime: 0,
+    networkMode: 'always',
+    retry: false,
+    refetchOnWindowFocus: false,
+} as const;
 
 export default function Usuarios() {
     const session = useAuthStore(state => state.user);
@@ -52,6 +59,7 @@ export default function Usuarios() {
  */
 function DirectorioUsuarios() {
     const session = useAuthStore((state) => state.user);
+    const queryClient = useQueryClient();
     const permissions = session?.permissions;
     const canRead = permissions?.includes('security:users:read') === true;
     const canWrite = permissions?.includes('security:users:write') === true;
@@ -59,101 +67,64 @@ function DirectorioUsuarios() {
         permissions?.includes('security:users:assign-role') === true &&
         permissions?.includes('security:roles:read') === true &&
         permissions?.includes('security:branches:read') === true;
-    const [result, setResult] = useState<{
-        session: typeof session;
-        term: string;
-        role: string;
-        branch: string;
-        page: number;
-        revision: number;
-        data: UserPage | null;
-        error: string
-    } | null>(null);
-    const [options, setOptions] = useState<{
-        session: typeof session;
-        revision: number;
-        data: UserFilterOptions | null;
-        error: string
-    } | null>(null);
-    const lifecycle = useRef({ version: 0 });
     /** Registro seleccionado/setter; null distingue creacion de edicion. */
     const [usuarioEdicion, setUsuarioEdicion] = useState<UserResponse | null>(null);
     /** Estado/setter de una escritura; compartido para deshabilitar acciones mientras se espera. */
     const [saving, setSaving] = useState(false);
-    /** Mensaje/setter de consulta o escritura; presentarlo dentro del modal cuando esta abierto. */
+    /** Mensaje de escritura; se presenta dentro del modal cuando esta abierto. */
     const [error, setError] = useState<string | null>(null);
     const [modalOpen, setModalOpen] = useState(false);
     const [modalSession, setModalSession] = useState<typeof session>(null);
     const modalVisible = modalOpen && modalSession === session;
     const [search, setSearch] = useState('');
+    const [debouncedTerm, setDebouncedTerm] = useState('');
     const [roleFilter, setRoleFilter] = useState('');
     const [branchFilter, setBranchFilter] = useState('');
 
     const [page, setPage] = useState(0);
-    const [revision, setRevision] = useState(0);
     const term = search.trim();
-    const current = result?.session === session && result.term === term && result.role === roleFilter && result.branch === branchFilter && result.page === page && result.revision === revision ? result : null;
-    const loading = current === null;
-    const currentOptions = options?.session === session ? options : null;
-    const visibleUsers = current?.data?.items ?? [];
-    const roleOptions = [...(currentOptions?.data?.roles ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'es'));
-    const branchOptions = [...(currentOptions?.data?.branches ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    const waitingForSearch = term !== debouncedTerm;
+    const roleId = roleFilter ? Number(roleFilter) : undefined;
+    const branchId = branchFilter ? Number(branchFilter) : undefined;
+    const directoryKey = ['users', session?.id, session?.branchId, 'directory'] as const;
 
     useEffect(() => {
-        const controller = new AbortController();
-        async function loadOptions() {
-            if (!canRead) return;
-            try {
-                const data = await usersApi.filterOptions(controller.signal);
-                if (!controller.signal.aborted && useAuthStore.getState().user === session)
-                    setOptions({ session, revision, data, error: '' });
-            } catch (cause) {
-                if (!controller.signal.aborted && useAuthStore.getState().user === session)
-                    setOptions(previous => ({
-                        session,
-                        revision,
-                        data: previous?.session === session ? previous.data : null,
-                        error: apiErrorMessage(cause)
-                    }));
-            }
-        }
-        void loadOptions();
-        return () => controller.abort();
-    }, [canRead, session, revision]);
+        const timer = window.setTimeout(() => setDebouncedTerm(term), 300);
+        return () => window.clearTimeout(timer);
+    }, [term]);
 
-    useEffect(() => {
-        const tracker = lifecycle.current;
-        const version = ++tracker.version;
-        const controller = new AbortController();
-        async function load() {
-            if (!canRead) return;
-            try {
-                const data = await usersApi.searchPage(term, roleFilter ? Number(roleFilter) : undefined,
-                    branchFilter ? Number(branchFilter) : undefined, page, 10, controller.signal);
-                if (controller.signal.aborted || tracker.version !== version || useAuthStore.getState().user !== session)
-                    return;
-                const lastPage = Math.max(0, data.totalPages - 1);
-                if (page > lastPage) {
-                    setPage(lastPage);
-                    return;
-                }
-                setResult({ session, term, role: roleFilter, branch: branchFilter, page, revision, data, error: '' });
-            } catch (cause) {
-                if (!controller.signal.aborted && tracker.version === version && useAuthStore.getState().user === session)
-                    setResult({
-                        session,
-                        term,
-                        role: roleFilter,
-                        branch: branchFilter,
-                        page, revision,
-                        data: null,
-                        error: apiErrorMessage(cause)
-                    });
-            }
+    const optionsQuery = useQuery({
+        ...userQueryOptions,
+        queryKey: [...directoryKey, 'filter-options'],
+        queryFn: ({ signal }) => usersApi.filterOptions(signal),
+        enabled: canRead,
+    });
+    const { data: result, error: failure, isPending, isFetching } = useQuery({
+        ...userQueryOptions,
+        queryKey: [...directoryKey, 'page', term, roleId, branchId, page, PAGE_SIZE],
+        queryFn: ({ signal }) => usersApi.searchPage(term, roleId, branchId, page, PAGE_SIZE, signal),
+        enabled: canRead && !waitingForSearch,
+    });
+    const loading = waitingForSearch || isPending || isFetching;
+    const data = canRead && !loading && !failure ? result : undefined;
+    const listError = !loading && failure ? apiErrorMessage(failure) : '';
+    const filtersError = !optionsQuery.isFetching && optionsQuery.error ? apiErrorMessage(optionsQuery.error) : '';
+    const options = canRead ? optionsQuery.data : undefined;
+    const visibleUsers = data?.items ?? [];
+    const roleOptions = [...(options?.roles ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    const branchOptions = [...(options?.branches ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    const lastPage = data ? Math.max(0, data.totalPages - 1) : page;
+    if (page > lastPage) {
+        setPage(lastPage);
+    }
+
+    async function refresh() {
+        if (!canRead || useAuthStore.getState().user !== session) return;
+        await queryClient.cancelQueries({ queryKey: directoryKey });
+        if (useAuthStore.getState().user === session) {
+            await queryClient.invalidateQueries({ queryKey: directoryKey });
         }
-        const timer = window.setTimeout(() => { void load(); }, 300);
-        return () => { tracker.version++; controller.abort(); window.clearTimeout(timer); };
-    }, [canRead, session, term, roleFilter, branchFilter, page, revision]);
+    }
 
     /**
      * Alta y edicion usan payloads distintos: la contraseña inicial nunca va en PUT.
@@ -184,7 +155,7 @@ function DirectorioUsuarios() {
             }
             if (useAuthStore.getState().user !== session)
                 return;
-            setRevision(value => value + 1);
+            void refresh();
             setModalOpen(false);
             setUsuarioEdicion(null);
         } catch (cause) {
@@ -209,7 +180,7 @@ function DirectorioUsuarios() {
         try {
             await usersApi.deactivate(user.id);
             if (useAuthStore.getState().user === session)
-                setRevision(value => value + 1);
+                void refresh();
         } catch (cause) {
             if (useAuthStore.getState().user === session)
                 setError(apiErrorMessage(cause));
@@ -258,9 +229,9 @@ function DirectorioUsuarios() {
                 )}
             </header>
 
-            {!modalVisible && (current?.error || currentOptions?.error) && (
+            {!modalVisible && (listError || filtersError) && (
                 <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">
-                    {current?.error || `No se pudieron cargar los filtros: ${currentOptions?.error}`}
+                    {listError || `No se pudieron cargar los filtros: ${filtersError}`}
                 </p>
             )}
             {!modalVisible && error && (
@@ -309,13 +280,13 @@ function DirectorioUsuarios() {
                         ))}
                     </select>
                 </label>
-                <button type="button" disabled={loading || saving} onClick={() => setRevision(value => value + 1)}
+                <button type="button" disabled={loading || saving} onClick={() => void refresh()}
                     className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm disabled:opacity-50">Actualizar</button>
             </div>
 
             {loading ? (
                 <p role="status">Cargando usuarios…</p>
-            ) : current?.data && (
+            ) : data && (
                 <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
                     <table className="w-full border-collapse text-left text-sm">
                         <thead className="border-b border-slate-100 bg-slate-50 text-xs uppercase text-slate-500">
@@ -393,7 +364,7 @@ function DirectorioUsuarios() {
                             )}
                         </tbody>
                     </table>
-                    <ListPagination total={current.data.totalElements} page={page} pageSize={10} onPageChange={setPage} />
+                    <ListPagination total={data.totalElements} page={page} pageSize={PAGE_SIZE} onPageChange={setPage} />
                 </div>
             )}
 

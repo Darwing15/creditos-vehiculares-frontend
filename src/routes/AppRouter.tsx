@@ -6,6 +6,7 @@ import MainLayout from '../layouts/MainLayout';
 
 /* Paginas */
 import Login from '../pages/Login';
+import PasswordRecovery from '../pages/PasswordRecovery';
 import Dashboard from '../pages/Dashboard';
 import Clientes from '../pages/Clientes';
 import Creditos from '../pages/Creditos';
@@ -32,6 +33,8 @@ export default function AppRouter() {
           path="/login"
           element={!isAuthenticated ? <Login /> : <Navigate to="/dashboard" replace />}
         />
+        <Route path="/recuperar-contrasena" element={<PasswordRecovery key="request" mode="request" />} />
+        <Route path="/restablecer-contrasena" element={<PasswordRecovery key="reset" mode="reset" />} />
 
         {/* Rutas Protegidas: Si NO ha iniciado sesion, los bota al login */}
         <Route

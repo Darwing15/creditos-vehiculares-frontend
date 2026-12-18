@@ -25,6 +25,7 @@ export const ERROR_MESSAGES = {
     BRANCH_INACTIVE: 'La sucursal está inactiva. Consulta con el administrador.',
     ACCOUNT_DISABLED: 'La cuenta no está habilitada. Consulta con el administrador.',
     NEW_PASSWORD_MUST_BE_DIFFERENT: 'La nueva contraseña debe ser diferente de la actual.',
+    PASSWORD_RESET_TOKEN_INVALID: 'El enlace es inválido, venció o ya se utilizó. Solicita un enlace nuevo.',
     INVALID_PERMISSION: 'Uno de los permisos seleccionados no es válido.',
     LAST_SECURITY_ADMIN_REQUIRED: 'Debe mantenerse al menos un administrador con todos los permisos requeridos.',
     SECURITY_SELF_DEACTIVATION: 'No puedes desactivar la cuenta que estás utilizando.',

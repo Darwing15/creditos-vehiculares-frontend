@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, DollarSign, Download, RefreshCw, TrendingUp, Users } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { dashboardApi } from '../api/dashboardApi';
-import type { DashboardPaymentPage, DashboardSummary } from '../api/dashboardApi';
+import type { DashboardSummary } from '../api/dashboardApi';
 import type { PaymentCurrency, PaymentMethod } from '../api/collectionsApi';
 import { apiErrorMessage } from '../api/http';
 import ListPagination from '../components/ListPagination';
@@ -18,9 +19,17 @@ const monthFormat = new Intl.DateTimeFormat('es-PE', { month: 'short', year: '2-
 const methods: Record<PaymentMethod, string> = { CASH: 'Efectivo', TRANSFER: 'Transferencia', YAPE: 'Yape' };
 const pageSize = 20;
 const actionStyle = 'inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 font-medium text-slate-700 shadow-sm hover:bg-slate-50';
+type DashboardQueryKey = readonly ['dashboard', userId: number, branchId: number, canReadCredit: boolean, canReadPayments: boolean];
+const dashboardQueryOptions = {
+    /** Cobranza y Creditos pueden cambiar los indicadores al navegar entre modulos. */
+    staleTime: 0,
+    networkMode: 'always',
+    retry: false,
+    refetchOnWindowFocus: false,
+} as const;
 
 /**
- * Muestra la actividad de la sucursal según los permisos efectivos de lectura.
+ * Muestra la actividad de la sucursal segun los permisos efectivos de lectura.
  * @author DarwinG
  */
 export default function Dashboard() {
@@ -28,40 +37,34 @@ export default function Dashboard() {
     if (!user) return null;
     const canReadCredit = canAccessModule('creditos', user.permissions);
     const canReadPayments = canAccessModule('cobranza', user.permissions);
+    const dashboardKey: DashboardQueryKey = ['dashboard', user.id, user.branchId, canReadCredit, canReadPayments];
     return (
         <BranchDashboard
-            key={`${user.id}-${user.branchId}-${canReadCredit}-${canReadPayments}`}
+            key={dashboardKey.join(':')}
+            dashboardKey={dashboardKey}
             branchName={user.branchName}
             canReadDashboard={canReadCredit || canReadPayments}
         />
     );
 }
 
-function BranchDashboard({ branchName, canReadDashboard }: { branchName: string; canReadDashboard: boolean }) {
-    const [summary, setSummary] = useState<DashboardSummary | null>(null);
-    const [error, setError] = useState('');
-    const [revision, setRevision] = useState(0);
+function BranchDashboard({ dashboardKey, branchName, canReadDashboard }: {
+    dashboardKey: DashboardQueryKey;
+    branchName: string;
+    canReadDashboard: boolean;
+}) {
+    const queryClient = useQueryClient();
     const [showHistory, setShowHistory] = useState(false);
 
-    useEffect(() => {
-        if (!canReadDashboard) return;
-        const controller = new AbortController();
-        dashboardApi.summary(controller.signal)
-            .then(data => {
-                if (!controller.signal.aborted) setSummary(data);
-            })
-            .catch(failure => {
-                if (!controller.signal.aborted) setError(apiErrorMessage(failure));
-            });
-        return () => controller.abort();
-    }, [canReadDashboard, revision]);
-
-    function refresh() {
-        setSummary(null);
-        setError('');
-        setRevision(value => value + 1);
-    }
-
+    const { data, error: failure, isPending, isFetching } = useQuery({
+        ...dashboardQueryOptions,
+        queryKey: [...dashboardKey, 'summary'],
+        queryFn: ({ signal }) => dashboardApi.summary(signal),
+        enabled: canReadDashboard,
+    });
+    const loading = isPending || isFetching;
+    const error = !loading && failure ? apiErrorMessage(failure) : '';
+    const summary = !loading && !failure ? data : undefined;
     const credit = summary?.credit;
     const collections = summary?.collections;
     const hasIndicators = Boolean(credit || collections);
@@ -76,7 +79,9 @@ function BranchDashboard({ branchName, canReadDashboard }: { branchName: string;
                 </div>
                 {canReadDashboard && (
                     <div className="flex flex-wrap gap-2">
-                        <button type="button" onClick={refresh} className={actionStyle}>
+                        <button type="button" disabled={loading}
+                            onClick={() => void queryClient.invalidateQueries({ queryKey: dashboardKey })}
+                            className={actionStyle + ' disabled:cursor-not-allowed disabled:opacity-50'}>
                             <RefreshCw size={18} aria-hidden="true" /> {error ? 'Reintentar' : 'Actualizar'}
                         </button>
                         <button type="button" disabled={!hasIndicators}
@@ -89,7 +94,7 @@ function BranchDashboard({ branchName, canReadDashboard }: { branchName: string;
             </header>
 
             {!canReadDashboard && <p className="text-slate-600">Tu rol no tiene acceso a los indicadores de Créditos ni de Cobranza.</p>}
-            {canReadDashboard && !summary && !error && <p role="status" className="text-slate-600">Cargando indicadores…</p>}
+            {canReadDashboard && loading && <p role="status" className="text-slate-600">Cargando indicadores…</p>}
             {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
 
             {hasIndicators && (
@@ -143,7 +148,7 @@ function BranchDashboard({ branchName, canReadDashboard }: { branchName: string;
                 </div>
             )}
 
-            {collections && showHistory && <PaymentHistory />}
+            {data?.collections && !failure && showHistory && <PaymentHistory dashboardKey={dashboardKey} />}
         </div>
     );
 }
@@ -206,38 +211,31 @@ function SalesChart({ sales }: { sales: NonNullable<DashboardSummary['credit']>[
     );
 }
 
-function PaymentHistory() {
+function PaymentHistory({ dashboardKey }: { dashboardKey: DashboardQueryKey }) {
     const [page, setPage] = useState(0);
-    const [revision, setRevision] = useState(0);
-    const [result, setResult] = useState<DashboardPaymentPage | null>(null);
-    const [error, setError] = useState('');
-
-    useEffect(() => {
-        const controller = new AbortController();
-        dashboardApi.payments(page, pageSize, controller.signal)
-            .then(data => {
-                if (!controller.signal.aborted) setResult(data);
-            })
-            .catch(failure => {
-                if (!controller.signal.aborted) setError(apiErrorMessage(failure));
-            });
-        return () => controller.abort();
-    }, [page, revision]);
+    const { data: result, error: failure, isPending, isFetching, refetch } = useQuery({
+        ...dashboardQueryOptions,
+        queryKey: [...dashboardKey, 'payments', page, pageSize],
+        queryFn: ({ signal }) => dashboardApi.payments(page, pageSize, signal),
+    });
+    const loading = isPending || isFetching;
+    const error = !loading && failure ? apiErrorMessage(failure) : '';
+    const lastPage = result ? Math.max(0, Math.ceil(result.totalElements / pageSize) - 1) : page;
+    if (!loading && !failure && page > lastPage) {
+        setPage(lastPage);
+    }
 
     return (
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-labelledby="dashboard-payment-history">
             <h2 id="dashboard-payment-history" className="p-6 font-bold text-slate-800">Historial de cobranzas</h2>
-            {!result && !error && <p role="status" className="px-6 pb-6 text-sm text-slate-600">Cargando historial…</p>}
+            {loading && <p role="status" className="px-6 pb-6 text-sm text-slate-600">Cargando historial…</p>}
             {error && (
                 <div className="space-y-3 px-6 pb-6">
                     <p role="alert" className="text-sm text-rose-800">{error}</p>
-                    <button type="button" className={actionStyle} onClick={() => {
-                        setError('');
-                        setRevision(value => value + 1);
-                    }}>Reintentar historial</button>
+                    <button type="button" className={actionStyle} onClick={() => void refetch()}>Reintentar historial</button>
                 </div>
             )}
-            {result && (
+            {!loading && !failure && result && (
                 <>
                     {!result.items.length ? (
                         <p className="px-6 pb-6 text-sm text-slate-600">No hay pagos en esta página.</p>
@@ -266,10 +264,7 @@ function PaymentHistory() {
                             </table>
                         </div>
                     )}
-                    <ListPagination total={result.totalElements} page={page} pageSize={pageSize} onPageChange={next => {
-                        setResult(null);
-                        setPage(next);
-                    }} />
+                    <ListPagination total={result.totalElements} page={page} pageSize={pageSize} onPageChange={setPage} />
                 </>
             )}
         </section>

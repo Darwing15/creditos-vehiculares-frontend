@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-test('dashboard con indicadores, reintento, exportación e historial paginado', async () => {
+test('dashboard reintenta, actualiza el historial paginado y exporta según la sesión', async () => {
     /* Arrange */
     const dist = path.resolve(__dirname, '../../dist');
     const server = http.createServer((request, response) => {
@@ -57,14 +57,19 @@ test('dashboard con indicadores, reintento, exportación e historial paginado', 
                     return route.fulfill({ json: token });
                 case '/api/auth/me':
                     return route.fulfill({ json: user });
+                case '/api/auth/logout-all':
+                    return route.fulfill({ status: 204 });
                 case '/api/dashboard':
                     summaryCalls += 1;
                     if (summaryCalls === 1) return route.fulfill({ status: 503, json: {} });
-                    return route.fulfill({ json: user.permissions.includes('payments:read')
-                        ? summary : { ...summary, collections: null } });
+                    return route.fulfill({
+                        json: user.permissions.includes('payments:read')
+                            ? summary : { ...summary, collections: null }
+                    });
                 case '/api/dashboard/payments': {
                     const params = [...url.searchParams.entries()];
                     historyQueries.push(Object.fromEntries(params));
+                    if (historyQueries.length === 1) return route.fulfill({ status: 503, json: {} });
                     const start = Number(url.searchParams.get('page')) * Number(url.searchParams.get('size'));
                     return route.fulfill({ json: { items: payments.slice(start, start + 20), totalElements: payments.length } });
                 }
@@ -74,7 +79,6 @@ test('dashboard con indicadores, reintento, exportación e historial paginado', 
         });
 
         async function login() {
-            await page.goto(base + '/login');
             await page.locator('input[type=email]').fill(user.email);
             await page.locator('#login-password').fill('clave-de-prueba');
             await page.locator('form button[type=submit]').click();
@@ -82,6 +86,7 @@ test('dashboard con indicadores, reintento, exportación e historial paginado', 
         }
 
         /* Act */
+        await page.goto(base + '/login');
         await login();
         const failed = await page.getByRole('alert').textContent();
         const exportButton = page.getByRole('button', { name: 'Exportar Reporte' });
@@ -95,6 +100,8 @@ test('dashboard con indicadores, reintento, exportación e historial paginado', 
         const csv = fs.readFileSync(await download.path(), 'utf8');
         await page.getByRole('button', { name: 'Ver todas las transacciones' }).click();
         const history = page.getByRole('region', { name: 'Historial de cobranzas' });
+        assert.match(await history.getByRole('alert').textContent(), /servicio/i);
+        await history.getByRole('button', { name: 'Reintentar historial' }).click();
         await history.getByRole('button', { name: 'Siguiente' }).click();
         await history.getByText('CLIENTE 21', { exact: true }).waitFor();
         await page.setViewportSize({ width: 390, height: 844 });
@@ -114,9 +121,21 @@ test('dashboard con indicadores, reintento, exportación e historial paginado', 
         assert.equal(download.suggestedFilename(), 'dashboard-2026-11-18.csv');
         assert.equal(await history.getByRole('row').count(), 2);
         assert.equal(await history.getByRole('button', { name: 'Siguiente' }).isDisabled(), true);
-        assert.deepEqual(historyQueries, [{ page: '0', size: '20' }, { page: '1', size: '20' }]);
+        assert.deepEqual(historyQueries, [
+            { page: '0', size: '20' }, { page: '0', size: '20' }, { page: '1', size: '20' }
+        ]);
+
+        payments.unshift({ ...payments[0], code: randomUUID(), customerName: 'CLIENTE NUEVO' });
+        summary.collections.recentPayments = payments.slice(0, 3);
+        await page.getByRole('button', { name: 'Actualizar', exact: true }).click();
+        await page.getByText('CLIENTE NUEVO', { exact: true }).waitFor();
+        await history.getByText('Mostrando 21 a 22 de 22 registros').waitFor();
+        assert.deepEqual(historyQueries.at(-1), { page: '1', size: '20' });
 
         /* Arrange */
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.getByTitle('Cerrar todas mis sesiones').click();
+        await page.waitForURL('**/login');
         user.permissions = ['credit-applications:read'];
 
         /* Act */

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../stores/authStore';
 import { Motorbike, Mail, Lock, Eye, EyeOff } from 'lucide-react';
 import { apiErrorMessage } from '../api/http';
@@ -98,9 +98,9 @@ export default function Login() {
             <div className="space-y-2">
               <div className="flex justify-between items-center">
                 <label className="text-sm font-medium text-slate-700 block">Contraseña</label>
-                <a href="#" className="text-sm font-medium text-emerald-600 hover:text-emerald-700 transition-colors">
+                <Link to="/recuperar-contrasena" className="text-sm font-medium text-emerald-600 hover:text-emerald-700 transition-colors">
                   ¿Olvidaste tu contraseña?
-                </a>
+                </Link>
               </div>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">

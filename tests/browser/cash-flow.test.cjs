@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-test('Caja abre, registra efectivo, recupera un reintento y muestra el arqueo persistido', { timeout: 45_000 }, async () => {
+test('Caja pagina movimientos, recupera un reintento y actualiza un arqueo tras un conflicto', { timeout: 45_000 }, async () => {
     const dist = path.resolve(__dirname, '../../dist');
     const server = http.createServer((request, response) => {
         const pathname = new URL(request.url, 'http://localhost').pathname;
@@ -14,7 +14,9 @@ test('Caja abre, registra efectivo, recupera un reintento y muestra el arqueo pe
         fs.createReadStream(file).on('error', () => { response.writeHead(404); response.end(); }).pipe(response);
     });
     const timestamp = '2026-11-17T14:00:00Z';
+    const openingAmount = 15000;
     const movements = [];
+    const closeMovementCounts = [];
     const user = {
         id: 1, fullName: 'OPERADOR', email: 'caja@example.invalid',
         roleId: 2, roleName: 'CAJA', branchId: 1, branchName: 'SUCURSAL CENTRAL',
@@ -37,22 +39,26 @@ test('Caja abre, registra efectivo, recupera un reintento y muestra el arqueo pe
             await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
             await page.route('**/api/**', async route => {
                 const request = route.request();
-                const pathname = new URL(request.url()).pathname;
-                if (pathname === '/api/auth/login')
+                const { pathname, searchParams } = new URL(request.url());
+                if (pathname === '/api/auth/login' || pathname === '/api/auth/renew')
                     return route.fulfill({ json: { token: 'token-prueba', tokenType: 'Bearer', expiresIn: 600 } });
-                if (pathname === '/api/auth/me') 
+                if (pathname === '/api/auth/me')
                     return route.fulfill({ json: { ...user, permissions } });
-                if (pathname === '/api/cash') 
+                if (pathname === '/api/cash')
                     return route.fulfill({ json: session ? [session] : [] });
-                if (request.method() === 'GET' && pathname === '/api/cash/sessions/1/movements')
-                    return route.fulfill({ json: { items: movements, hasNext: false } });
+                if (request.method() === 'GET' && pathname === '/api/cash/sessions/1/movements') {
+                    const page = Number(searchParams.get('page'));
+                    return route.fulfill({
+                        json: { items: movements.slice(page, page + 1), hasNext: page + 1 < movements.length },
+                    });
+                }
 
                 const payload = request.postDataJSON();
                 if (pathname === '/api/cash/sessions') {
-                    assert.equal(payload.amount, '100.00');
+                    assert.equal(payload.amount, String(openingAmount));
                     session = {
                         id: 1, openedAt: timestamp, closedAt: null,
-                        openingAmount: 100, income: 0, expense: 0, expectedAmount: 100,
+                        openingAmount, income: 0, expense: 0, expectedAmount: openingAmount,
                         countedAmount: null, difference: null, movementCount: 0,
                     };
                 } else if (pathname === '/api/cash/sessions/1/movements') {
@@ -76,9 +82,11 @@ test('Caja abre, registra efectivo, recupera un reintento y muestra el arqueo pe
                         return route.abort('failed');
                     }
                 } else if (pathname === '/api/cash/sessions/1/close') {
-                    assert.equal(payload.movementCount, 2);
-                    assert.equal(payload.amount, '130.00');
-                    Object.assign(session, { closedAt: timestamp, countedAmount: 130, difference: -5 });
+                    closeMovementCounts.push(payload.movementCount);
+                    if (payload.movementCount !== session.movementCount)
+                        return route.fulfill({ status: 409, json: { errorCode: 'CASH_MOVEMENTS_CHANGED' } });
+                    assert.equal(payload.amount, '15040.00');
+                    Object.assign(session, { closedAt: timestamp, countedAmount: 15040, difference: -5 });
                 } else {
                     throw new Error(`API no prevista ${request.method()} ${pathname}`);
                 }
@@ -97,7 +105,10 @@ test('Caja abre, registra efectivo, recupera un reintento y muestra el arqueo pe
         const page = await login(user.permissions);
         const modal = page.getByRole('dialog');
         await page.getByRole('button', { name: 'Abrir caja', exact: true }).click();
-        await modal.getByLabel('Monto de apertura').fill('100.00');
+        const openingInput = modal.getByLabel('Monto de apertura');
+        await openingInput.fill(String(openingAmount));
+        await openingInput.blur();
+        assert.equal(await openingInput.inputValue(), '15,000.00');
         await modal.getByRole('button', { name: 'Confirmar apertura' }).click();
         await page.getByText('Caja abierta', { exact: true }).waitFor();
 
@@ -110,7 +121,7 @@ test('Caja abre, registra efectivo, recupera un reintento y muestra el arqueo pe
         await page.getByText('INGRESO DE PRUEBA', { exact: true }).waitFor();
 
         await page.getByRole('button', { name: 'Registrar egreso' }).click();
-        await modal.getByLabel('Monto (S/)').fill('151.00');
+        await modal.getByLabel('Monto (S/)').fill('15051.00');
         await modal.getByLabel('Concepto del movimiento').fill('servicios');
         await modal.getByRole('button', { name: 'Confirmar egreso' }).click();
         await modal.getByText('El egreso supera el efectivo disponible en esta sesión.').waitFor();
@@ -118,16 +129,40 @@ test('Caja abre, registra efectivo, recupera un reintento y muestra el arqueo pe
         await modal.getByRole('button', { name: 'Confirmar egreso' }).click();
         await page.getByText('SERVICIOS', { exact: true }).waitFor();
 
+        const pages = page.getByRole('navigation', { name: 'Páginas de movimientos' });
+        await pages.getByRole('button', { name: 'Siguiente' }).click();
+        await page.getByText('INGRESO DE PRUEBA', { exact: true }).waitFor();
+        assert.equal(await pages.getByRole('button', { name: 'Siguiente' }).isDisabled(), true);
+        await pages.getByRole('button', { name: 'Anterior' }).click();
+        await page.getByText('SERVICIOS', { exact: true }).waitFor();
+
         await page.getByRole('button', { name: 'Arqueo y cierre' }).click();
-        await modal.getByLabel('Efectivo contado').fill('130.00');
+        assert.match(await modal.getByText(/Efectivo esperado/).textContent(), /15,035\.00/);
+        session.income += 10;
+        session.expectedAmount += 10;
+        session.movementCount += 1;
+        movements.unshift({
+            id: session.movementCount, kind: 'INCOME', description: 'COBRANZA EN EFECTIVO',
+            amount: 10, recordedAt: timestamp,
+        });
+        await modal.getByLabel('Efectivo contado').fill('15030.00');
+        await modal.getByRole('button', { name: 'Confirmar cierre' }).click();
+        assert.match(await modal.getByRole('alert').textContent(), /después de iniciar el arqueo/);
+        await modal.getByRole('button', { name: 'Cancelar' }).click();
+        await page.getByText('COBRANZA EN EFECTIVO', { exact: true }).waitFor();
+
+        await page.getByRole('button', { name: 'Arqueo y cierre' }).click();
+        assert.match(await modal.getByText(/Efectivo esperado/).textContent(), /15,045\.00/);
+        await modal.getByLabel('Efectivo contado').fill('15,040.00');
         await modal.getByRole('button', { name: 'Confirmar cierre' }).click();
         await page.getByText('Caja cerrada', { exact: true }).waitFor();
+        assert.deepEqual(closeMovementCounts, [2, 3]);
         assert.match(await page.getByText('Diferencia de arqueo').locator('..').textContent(), /-.*5\.00/);
         assert.equal(await page.getByRole('button', { name: 'Registrar ingreso' }).count(), 0);
         assert.equal(await page.getByRole('note', { name: 'Vista de demostración' }).count(), 0);
 
         const reader = await login(['cash:read']);
-        await reader.getByText('SERVICIOS', { exact: true }).waitFor();
+        await reader.getByText('COBRANZA EN EFECTIVO', { exact: true }).waitFor();
         assert.equal(await reader.getByRole('button', { name: 'Abrir caja' }).count(), 0);
     } finally {
         if (browser) await browser.close();

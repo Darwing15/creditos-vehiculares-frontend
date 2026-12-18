@@ -5,7 +5,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 
-test('inventario paginado conserva totales y filtra con respuestas tardías', async () => {
+test('inventario filtra, actualiza el resumen al guardar y consulta el estado al volver', async () => {
     const dist = path.resolve(__dirname, '../../dist');
     const server = http.createServer((req, res) => {
         const pathname = new URL(req.url, 'http://localhost').pathname;
@@ -19,7 +19,16 @@ test('inventario paginado conserva totales y filtra con respuestas tardías', as
         const base = `http://127.0.0.1:${server.address().port}`;
         browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
         const page = await browser.newPage();
-        const user = { id: 1, fullName: 'OPERADOR', email: 'demo@example.com', roleId: 1, roleName: 'ADMIN', branchId: 1, branchName: 'CENTRAL', permissions: ['vehicles:read'] };
+        const user = {
+            id: 1,
+            fullName: 'OPERADOR',
+            email: 'demo@example.com',
+            roleId: 1,
+            roleName: 'ADMIN',
+            branchId: 1,
+            branchName: 'CENTRAL',
+            permissions: ['vehicles:read', 'vehicles:write']
+        };
         const vehicles = Array.from({ length: 13 }, (_, i) => ({
             id: i + 1,
             vehicleCode: `veh-${i + 1}`,
@@ -48,6 +57,19 @@ test('inventario paginado conserva totales y filtra con respuestas tardías', as
                 });
             if (p.endsWith('/auth/me'))
                 return route.fulfill({ json: user });
+            if (p.endsWith('/vehicles') && route.request().method() === 'POST') {
+                const vehicle = {
+                    ...route.request().postDataJSON(),
+                    id: vehicles.length + 1,
+                    vehicleCode: 'veh-nuevo',
+                    branchId: user.branchId,
+                    status: 'AVAILABLE',
+                    revision: '1'
+                };
+                vehicles.unshift(vehicle);
+                quantity++;
+                return route.fulfill({ status: 201, json: vehicle });
+            }
             if (p.endsWith('/vehicles/overview')) {
                 overviewCount++;
                 if (failOverview) return route.fulfill({ status: 500, json: {} });
@@ -95,7 +117,7 @@ test('inventario paginado conserva totales y filtra con respuestas tardías', as
         await page.getByText('Mostrando 1 a 10 de 13 registros').waitFor();
         assert.equal(await page.locator('tbody tr').count(), 10);
         const card = label => page.locator('p').filter({ hasText: label }).locator('..');
-        assert.match(await card('Total Unidades').innerText(), /13/);
+        await card('Total Unidades').getByText('13', { exact: true }).waitFor();
         assert.match(await card('Disponibles').innerText(), /7/);
         assert.match(await card('Reservadas').innerText(), /4/);
         await page.getByRole('button', { name: 'Siguiente' }).click();
@@ -135,9 +157,40 @@ test('inventario paginado conserva totales y filtra con respuestas tardías', as
         failOverview = false;
         await page.getByRole('button', { name: 'Actualizar listado' }).click();
         await page.getByText('Mostrando 1 a 1 de 1 registros').waitFor();
+        await card('Total Unidades').getByText('13', { exact: true }).waitFor();
         await page.getByLabel('Buscar vehículos').fill('error500');
         await page.getByRole('alert').waitFor();
         assert.equal(await page.locator('tbody tr').count(), 0);
+
+        await page.getByLabel('Buscar vehículos').fill('');
+        await page.getByLabel('Filtrar por marca').selectOption('');
+        await page.getByLabel('Filtrar por estado').selectOption('');
+        await page.getByText('Mostrando 1 a 10 de 13 registros').waitFor();
+        await page.getByRole('button', { name: 'Registrar vehículo' }).click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByLabel('Tipo de vehículo').fill('MOTO');
+        await dialog.getByLabel('Marca').fill('SUZUKI');
+        await dialog.getByLabel('Modelo').fill('NUEVO MODELO');
+        await dialog.getByLabel('Color').fill('AZUL');
+        await dialog.getByLabel('Número de chasis').fill('CHASISNUEVO');
+        await dialog.getByLabel('Número de motor').fill('MOTORNUEVO');
+        await dialog.getByLabel('Año de fabricación').fill('2025');
+        await dialog.getByLabel('Precio de referencia').fill('1250');
+        await dialog.getByRole('button', { name: 'Guardar', exact: true }).click();
+        await dialog.waitFor({ state: 'hidden' });
+
+        const savedRow = page.getByRole('row').filter({ hasText: 'NUEVO MODELO' });
+        await savedRow.getByText('Disponible', { exact: true }).waitFor();
+        await card('Total Unidades').getByText('14', { exact: true }).waitFor();
+        await card('Disponibles').getByText('8', { exact: true }).waitFor();
+        assert.equal(await page.getByLabel('Filtrar por marca').locator('option').filter({ hasText: /^SUZUKI$/ }).count(), 1);
+
+        await page.getByRole('link', { name: 'Dashboard' }).click();
+        await page.waitForURL('**/dashboard');
+        vehicles[0].status = 'RESERVED';
+        await page.getByRole('link', { name: 'Inventario' }).click();
+        await savedRow.getByText('Reservado', { exact: true }).waitFor();
+        await card('Reservadas').getByText('5', { exact: true }).waitFor();
     } finally {
         if (browser) await browser.close();
         await new Promise(resolve => server.close(resolve));

@@ -14,7 +14,7 @@ const catalog = [
     'settings:read', 'settings:write',
 ];
 
-test('Usuarios permite administrar roles y permisos solo al administrador', { timeout: 60_000 }, async () => {
+test('Roles protege el acceso administrativo y revalida los permisos del rol propio', { timeout: 60_000 }, async () => {
     const dist = path.resolve(__dirname, '../../dist');
     const server = http.createServer((request, response) => {
         const pathname = new URL(request.url, 'http://localhost').pathname;
@@ -26,6 +26,7 @@ test('Usuarios permite administrar roles y permisos solo al administrador', { ti
     const grants = new Map([[1, catalog]]);
     const requests = [];
     const writes = [];
+    let anotherAdministratorExists = false;
     let browser;
 
     try {
@@ -76,9 +77,10 @@ test('Usuarios permite administrar roles y permisos solo al administrador', { ti
                     const body = request.postDataJSON();
                     writes.push({ method, body });
                     if (match[2] === 'permissions') {
-                        if (role.id === 1)
+                        if (role.id === 1 && !anotherAdministratorExists)
                             return route.fulfill({ status: 409, json: { errorCode: 'LAST_SECURITY_ADMIN_REQUIRED' } });
                         grants.set(role.id, body.permissions);
+                        if (role.id === profile.roleId) profile.permissions = body.permissions;
                         return route.fulfill({ json: body.permissions });
                     }
                     Object.assign(role, body);
@@ -137,6 +139,17 @@ test('Usuarios permite administrar roles y permisos solo al administrador', { ti
         admin.once('dialog', confirmation => confirmation.accept());
         await admin.getByRole('button', { name: 'Desactivar rol' }).click();
         await admin.getByRole('alert').filter({ hasText: 'El rol tiene usuarios asignados' }).waitFor();
+
+        anotherAdministratorExists = true;
+        await admin.getByRole('checkbox', { name: 'Consultar clientes', exact: true }).uncheck();
+        const [profileRefresh] = await Promise.all([
+            admin.waitForResponse(response => response.url() === base + '/api/auth/me'),
+            admin.getByRole('button', { name: 'Guardar permisos' }).click(),
+        ]);
+        assert.equal(profileRefresh.status(), 200);
+        await admin.getByRole('alert').filter({ hasText: 'Esta sección requiere permisos de administrador.' }).waitFor();
+        assert.equal(await admin.getByRole('link', { name: 'Roles y permisos', exact: true }).count(), 0);
+        assert.equal(await admin.getByRole('link', { name: 'Clientes', exact: true }).count(), 0);
 
         const limited = await login(catalog.filter(permission => permission !== 'vehicles:write'), 'ADMIN');
         assert.equal(await limited.getByRole('link', { name: 'Roles y permisos' }).count(), 0);

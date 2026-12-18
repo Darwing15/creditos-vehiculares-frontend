@@ -14,6 +14,7 @@ test('solicitudes paginadas: búsqueda, permisos visibles, revisión y actualiza
         fs.createReadStream(file).on('error', () => { res.writeHead(404); res.end(); }).pipe(res);
     });
     let browser;
+    let rejectPage = true;
     const pageRequests = [], legacy = [];
     try {
         await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -71,7 +72,7 @@ test('solicitudes paginadas: búsqueda, permisos visibles, revisión y actualiza
                 const q = (url.searchParams.get('q') || '').toLowerCase(), status = url.searchParams.get('status');
                 const n = Number(url.searchParams.get('page') || 0), size = Number(url.searchParams.get('size') || 10);
                 pageRequests.push({ q, status, page: n, size });
-                if (q === 'error500') return route.fulfill({ status: 500, json: {} });
+                if (q === 'error500' && rejectPage) return route.fulfill({ status: 500, json: {} });
                 if (q === 'tardio') {
                     await new Promise(resolve => setTimeout(resolve, 1200));
                     try {
@@ -158,6 +159,10 @@ test('solicitudes paginadas: búsqueda, permisos visibles, revisión y actualiza
         await page.getByLabel('Buscar solicitudes').fill('error500');
         await page.getByRole('alert').waitFor();
         assert.match(await page.locator('tbody').innerText(), /No se pudo consultar/);
+        rejectPage = false;
+        await page.getByRole('button', { name: 'Actualizar solicitudes' }).click();
+        await page.getByText('No hay solicitudes para este filtro.').waitFor();
+        assert.equal(await page.getByRole('alert').count(), 0);
         assert.ok(pageRequests.some(r => r.page === 1));
         assert.ok(pageRequests.every(r => r.size === 10));
         assert.equal(legacy.length, 0);

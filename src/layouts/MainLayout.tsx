@@ -11,7 +11,7 @@ import { canAccessModule } from '../security/moduleAccess';
 import type { ModuleId } from '../security/moduleAccess';
 
 /** 
- * Menú según permisos vigentes de /me; no depende del nombre del rol. 
+ * Menu segun permisos vigentes de /me; no depende del nombre del rol. 
  * @author DarwinG 
  */
 export default function MainLayout() {
@@ -63,11 +63,11 @@ export default function MainLayout() {
 
   const menuItems: { name: string; path: ModuleId; icon: React.ReactNode }[] = [
     { name: 'Dashboard', path: 'dashboard', icon: <LayoutDashboard size={20} /> },
+    { name: 'Caja', path: 'caja', icon: <CircleDollarSign size={20} /> },
     { name: 'Clientes', path: 'clientes', icon: <Users size={20} /> },
+    { name: 'Inventario', path: 'inventario', icon: <Motorbike size={20} /> },
     { name: 'Créditos', path: 'creditos', icon: <FileText size={20} /> },
     { name: 'Cobranza', path: 'cobranza', icon: <Wallet size={20} /> },
-    { name: 'Inventario', path: 'inventario', icon: <Motorbike size={20} /> },
-    { name: 'Caja', path: 'caja', icon: <CircleDollarSign size={20} /> },
     { name: 'Reportes', path: 'reportes', icon: <BarChart3 size={20} /> },
     { name: 'Usuarios', path: 'usuarios', icon: <UserCog size={20} /> },
     { name: 'Sucursales', path: 'sucursales', icon: <Store size={20} /> },

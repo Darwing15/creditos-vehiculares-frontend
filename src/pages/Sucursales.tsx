@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { CheckCircle, Edit3, Mail, MapPin, Phone, Plus, Search, User, XCircle } from 'lucide-react';
 import { apiErrorMessage } from '../api/http';
 import { branchesApi, usersApi } from '../api/securityApi';
-import type { AuthUser, BranchResponse, UserResponse } from '../api/securityApi';
+import type { AuthUser, BranchResponse } from '../api/securityApi';
 import ModalNuevaSucursal from '../components/ModalNuevaSucursal';
 import { useAuthStore } from '../stores/authStore';
 
-type BranchUser = Pick<UserResponse, 'id' | 'fullName' | 'branchId' | 'active'>;
-type LoadResult<T> = { session: AuthUser; revision: number } & (
-    { data: T; error?: never } | { data?: never; error: string }
-);
+const branchQueryOptions = {
+    staleTime: 0,
+    networkMode: 'always',
+    retry: false,
+    refetchOnWindowFocus: false,
+} as const;
 
 function searchText(value: string) {
     return value.trim().toLocaleLowerCase('es').normalize('NFD').replace(/\p{Mark}/gu, '');
@@ -18,61 +21,55 @@ function searchText(value: string) {
 
 export default function Sucursales() {
     const session = useAuthStore(state => state.user);
+    const queryClient = useQueryClient();
+    const canRead = session?.permissions.includes('security:branches:read') === true;
     const canWrite = session?.permissions.includes('security:branches:write') === true;
     const canReadUsers = session?.permissions.includes('security:users:read') === true;
-    const [branchResult, setBranchResult] = useState<LoadResult<BranchResponse[]> | null>(null);
-    const [staffResult, setStaffResult] = useState<LoadResult<BranchUser[]> | null>(null);
-    const [revision, setRevision] = useState(0);
     const [search, setSearch] = useState('');
     const [dialog, setDialog] = useState<{ session: AuthUser; branch: BranchResponse | null } | null>(null);
     const [notice, setNotice] = useState<{ session: AuthUser; text: string; error: boolean } | null>(null);
     const deactivating = useRef(false);
     const [busy, setBusy] = useState(false);
 
-    const current = branchResult?.session === session && branchResult.revision === revision ? branchResult : null;
-    const catalog = canReadUsers && staffResult?.session === session && staffResult.revision === revision ? staffResult : null;
+    const branchesKey = ['branches', session?.id, session?.branchId] as const;
+    const branchQuery = useQuery({
+        ...branchQueryOptions,
+        queryKey: [...branchesKey, 'list'],
+        queryFn: async ({ signal }) => {
+            const data = await branchesApi.list(signal);
+            return data.sort((a, b) => a.name.localeCompare(b.name, 'es') || a.id - b.id);
+        },
+        enabled: canRead,
+    });
+    const staffQuery = useQuery({
+        ...branchQueryOptions,
+        queryKey: [...branchesKey, 'staff'],
+        queryFn: async ({ signal }) => {
+            const users = await usersApi.list(signal);
+            return users.map(({ id, branchId, fullName, active }) => ({ id, branchId, fullName, active }));
+        },
+        enabled: canRead && canReadUsers,
+    });
+    const loading = branchQuery.isPending || branchQuery.isFetching;
+    const branchError = !loading && branchQuery.error ? apiErrorMessage(branchQuery.error) : '';
+    const branches = !loading && branchQuery.isSuccess ? branchQuery.data : undefined;
+    const staffLoading = canReadUsers && (staffQuery.isPending || staffQuery.isFetching);
+    const staff = canReadUsers && !staffLoading && staffQuery.isSuccess ? staffQuery.data : undefined;
     const currentDialog = dialog?.session === session && canWrite ? dialog : null;
     const currentNotice = notice?.session === session ? notice : null;
-    const staffById = new Map(catalog?.data?.map(user => [user.id, user]));
+    const staffById = new Map(staff?.map(user => [user.id, user]));
     const term = searchText(search);
-    const visible = current?.data?.filter(branch => [branch.name, branch.code, branch.address]
+    const visible = branches?.filter(branch => [branch.name, branch.code, branch.address]
         .some(value => searchText(value).includes(term)));
 
-    useEffect(() => {
-        if (!session) return;
-        const request = { session, revision };
-        const controller = new AbortController();
-        const isCurrent = () => !controller.signal.aborted && useAuthStore.getState().user === session;
-
-        void branchesApi.list(controller.signal).then(data => {
-            if (isCurrent()) {
-                data.sort((a, b) => a.name.localeCompare(b.name, 'es') || a.id - b.id);
-                setBranchResult({ ...request, data });
-            }
-        }).catch(failure => {
-            if (isCurrent()) setBranchResult({ ...request, error: apiErrorMessage(failure) });
-        });
-
-        if (canReadUsers) {
-            void usersApi.list(controller.signal).then(users => {
-                if (isCurrent()) {
-                    const data = users.map(({ id, branchId, fullName, active }) => ({ id, branchId, fullName, active }));
-                    setStaffResult({ ...request, data });
-                }
-            }).catch(failure => {
-                if (isCurrent()) setStaffResult({ ...request, error: apiErrorMessage(failure) });
-            });
-        }
-
-        return () => controller.abort();
-    }, [session, revision, canReadUsers]);
-
     function refresh() {
-        setRevision(value => value + 1);
+        if (canRead && useAuthStore.getState().user === session) {
+            void queryClient.resetQueries({ queryKey: branchesKey });
+        }
     }
 
     function open(branch: BranchResponse | null) {
-        if (!session || !canWrite || deactivating.current || !current?.data) return;
+        if (!session || !canWrite || deactivating.current || !branches) return;
         setNotice(null);
         setDialog({ session, branch });
     }
@@ -112,7 +109,7 @@ export default function Sucursales() {
                     <h1 className="text-2xl font-bold text-slate-800">Estructura Organizacional (Sucursales)</h1>
                     <p className="text-slate-500">Consulta las sedes, sus datos de contacto y su estado operativo.</p>
                 </div>
-                {canWrite && <button type="button" onClick={() => open(null)} disabled={busy || !current?.data}
+                {canWrite && <button type="button" onClick={() => open(null)} disabled={busy || !branches}
                     className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 font-medium text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50">
                     <Plus size={18} /> Agregar sucursal
                 </button>}
@@ -126,16 +123,16 @@ export default function Sucursales() {
                         placeholder="Buscar por nombre, código o dirección…"
                         className="w-full rounded-lg border border-slate-200 py-1.5 pl-9 pr-3 text-sm focus:outline-emerald-600" />
                 </label>
-                <button type="button" onClick={() => { setNotice(null); refresh(); }} disabled={busy || !current}
+                <button type="button" onClick={() => { setNotice(null); refresh(); }} disabled={busy || loading}
                     className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">Actualizar listado</button>
             </div>
 
             {currentNotice && <p role={currentNotice.error ? 'alert' : 'status'}
                 className={`rounded-lg p-3 text-sm ${currentNotice.error ? 'bg-red-50 text-red-800' : 'bg-emerald-50 text-emerald-800'}`}>{currentNotice.text}</p>}
-            {!current && <p role="status" className="text-sm text-slate-600">Cargando sucursales…</p>}
-            {current?.error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{current.error}</p>}
-            {current?.data?.length === 0 && <p className="text-sm text-slate-600">Aún no hay sucursales registradas.</p>}
-            {!!current?.data?.length && visible?.length === 0 && <p className="text-sm text-slate-600">No se encontraron sucursales para esa búsqueda.</p>}
+            {loading && <p role="status" className="text-sm text-slate-600">Cargando sucursales…</p>}
+            {branchError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{branchError}</p>}
+            {branches?.length === 0 && <p className="text-sm text-slate-600">Aún no hay sucursales registradas.</p>}
+            {!!branches?.length && visible?.length === 0 && <p className="text-sm text-slate-600">No se encontraron sucursales para esa búsqueda.</p>}
 
             {!!visible?.length && <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
                 {visible.map(branch => {
@@ -181,7 +178,7 @@ export default function Sucursales() {
             </div>}
 
             {currentDialog && <ModalNuevaSucursal session={currentDialog.session} branch={currentDialog.branch}
-                staff={catalog?.data} staffLoading={canReadUsers && !catalog}
+                staff={staff} staffLoading={staffLoading}
                 onClose={needsRefresh => { setDialog(null); if (needsRefresh) refresh(); }}
                 onSaved={message => { setDialog(null); setNotice({ session: currentDialog.session, text: message, error: false }); refresh(); }} />}
         </section>

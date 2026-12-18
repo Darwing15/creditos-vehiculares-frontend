@@ -70,8 +70,8 @@ export function useFormLookup(definition: FormLookup | undefined, values: Record
             });
         }, 350);
         return () => {
-            active = false; 
-            clearTimeout(timer); 
+            active = false;
+            clearTimeout(timer);
             controller.abort();
             if (!completed && lastAttempt.current?.key === key && lastAttempt.current.session === user
                 && lastAttempt.current.attempt === attempt) lastAttempt.current = null;

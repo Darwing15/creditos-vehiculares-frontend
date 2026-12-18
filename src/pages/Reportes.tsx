@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { BarChart3, Download, FileSpreadsheet, RefreshCw, ShieldAlert, TrendingUp, Users } from 'lucide-react';
 import { apiErrorMessage } from '../api/http';
 import ListPagination from '../components/ListPagination';
@@ -51,7 +52,6 @@ function saveReport(data: Blob, filename: string) {
 
 type ReportCard = typeof catalog[number];
 type Criteria = { filters: ReportFilter; page: number };
-type Result = { criteria: Criteria } & ({ data: ReportPage; error?: never } | { data?: never; error: string });
 
 function ReportPanel({ report, session }: { report: ReportCard; session: AuthUser }) {
     const today = businessDate();
@@ -62,38 +62,36 @@ function ReportPanel({ report, session }: { report: ReportCard; session: AuthUse
         filters: isArrears ? { to } : { from, to },
         page: 0,
     }));
-    const [result, setResult] = useState<Result>();
     const [downloadError, setDownloadError] = useState<string>();
     const [downloadFormat, setDownloadFormat] = useState<ReportFormat>();
     const exportRequest = useRef<AbortController>(null);
-    const current = result?.criteria === criteria ? result : undefined;
-    const data = current?.data;
     const dirty = to !== criteria.filters.to || (!isArrears && from !== criteria.filters.from);
 
-    useEffect(() => {
-        const controller = new AbortController();
-        const isCurrent = () => !controller.signal.aborted && useAuthStore.getState().user === session;
-        void reportsApi.page(report.id, criteria.filters, criteria.page, PAGE_SIZE, controller.signal)
-            .then(data => {
-                if (!isCurrent()) return;
-                const lastPage = Math.max(0, Math.ceil(data.totalElements / PAGE_SIZE) - 1);
-                if (criteria.page > lastPage) {
-                    setCriteria({ ...criteria, page: lastPage });
-                } else {
-                    setResult({ criteria, data });
-                }
-            })
-            .catch(failure => {
-                if (isCurrent()) setResult({ criteria, error: apiErrorMessage(failure) });
-            });
-        return () => controller.abort();
-    }, [report.id, criteria, session]);
+    const { data: result, error: failure, isPending, isFetching, refetch } = useQuery({
+        queryKey: ['reports', session.id, session.branchId, report.id, criteria.filters, criteria.page, PAGE_SIZE],
+        queryFn: ({ signal }) => reportsApi.page(report.id, criteria.filters, criteria.page, PAGE_SIZE, signal),
+        staleTime: 0,
+        networkMode: 'always',
+        retry: false,
+        refetchOnWindowFocus: false,
+    });
+    const loading = isPending || isFetching;
+    const data = !loading && !failure ? result : undefined;
+    const error = !loading && failure ? apiErrorMessage(failure) : '';
+    const lastPage = data ? Math.max(0, Math.ceil(data.totalElements / PAGE_SIZE) - 1) : criteria.page;
+    if (criteria.page > lastPage) {
+        setCriteria({ ...criteria, page: lastPage });
+    }
 
     useEffect(() => () => exportRequest.current?.abort(), [session]);
 
     function applyFilters(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         setDownloadError(undefined);
+        if (!dirty && criteria.page === 0) {
+            void refetch();
+            return;
+        }
         setCriteria({ filters: isArrears ? { to } : { from, to }, page: 0 });
     }
 
@@ -161,8 +159,8 @@ function ReportPanel({ report, session }: { report: ReportCard; session: AuthUse
                 {downloadError && <p role="alert" className="px-4 py-3 text-sm text-rose-700">{downloadError}</p>}
                 {downloadFormat && <p role="status" className="px-4 py-3 text-sm text-slate-600">Preparando descarga…</p>}
                 {dirty && <p className="px-4 py-3 text-sm text-slate-600">Procesa los cambios de fecha para actualizar los resultados.</p>}
-                {!current && <p role="status" className="px-4 py-6 text-sm text-slate-600">Consultando resultados…</p>}
-                {current?.error && <p role="alert" className="px-4 py-6 text-sm text-rose-700">{current.error}</p>}
+                {loading && <p role="status" className="px-4 py-6 text-sm text-slate-600">Consultando resultados…</p>}
+                {error && <p role="alert" className="px-4 py-6 text-sm text-rose-700">{error}</p>}
                 {data && (
                     <>
                         <div role="region" aria-label="Tabla de resultados" tabIndex={0} className="overflow-x-auto">

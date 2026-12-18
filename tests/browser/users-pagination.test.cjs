@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-test('usuarios: paginación global, filtros, respuestas tardías y desactivación', async () => {
+test('usuarios: paginación, recuperación de filtros, edición y desactivación', async () => {
     const dist = path.resolve(__dirname, '../../dist');
     const server = http.createServer((req, res) => {
         const pathname = new URL(req.url, 'http://localhost').pathname;
@@ -22,6 +22,8 @@ test('usuarios: paginación global, filtros, respuestas tardías y desactivació
         const user = { id: 99, fullName: 'OPERADOR', email: 'demo@example.invalid', roleId: 1, roleName: 'ADMIN', branchId: 1, branchName: 'CENTRAL', permissions: ['security:users:read', 'security:users:write'] };
         const rows = Array.from({ length: 14 }, (_, i) => ({ id: i + 1, fullName: `USUARIO ${String(i + 1).padStart(2, '0')}`, email: `usuario${i + 1}@example.invalid`, roleId: i < 7 ? 1 : 2, roleName: i < 7 ? 'ROL A' : 'ROL B', branchId: i % 2 === 0 ? 1 : 2, branchName: i % 2 === 0 ? 'CENTRAL' : 'OTRA', active: true }));
         const requests = [];
+        let rejectFilters = false;
+        let rejectSearch = true;
         await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
         await page.route('**/api/**', async route => {
             const req = route.request(), url = new URL(req.url()), p = url.pathname;
@@ -35,18 +37,20 @@ test('usuarios: paginación global, filtros, respuestas tardías y desactivació
                 });
             if (p.endsWith('/auth/me'))
                 return route.fulfill({ json: user });
-            if (p.endsWith('/security/users/filter-options'))
+            if (p.endsWith('/security/users/filter-options')) {
+                if (rejectFilters) return route.fulfill({ status: 503, json: {} });
                 return route.fulfill({
                     json: {
                         roles: [{ id: 1, name: 'ROL A' }, { id: 2, name: 'ROL B' }],
                         branches: [{ id: 1, name: 'CENTRAL' }, { id: 2, name: 'OTRA' }]
                     }
                 });
+            }
             if (p.endsWith('/security/users/page')) {
                 const q = (url.searchParams.get('q') || '').toLowerCase(), role = Number(url.searchParams.get('roleId') || 0), branch = Number(url.searchParams.get('branchId') || 0);
                 const n = Number(url.searchParams.get('page') || 0), size = Number(url.searchParams.get('size') || 10);
                 requests.push({ q, role, branch, page: n, size });
-                if (q === 'error500')
+                if (q === 'error500' && rejectSearch)
                     return route.fulfill({ status: 500, json: {} });
                 if (q === 'tardio') {
                     await new Promise(resolve => setTimeout(resolve, 1200));
@@ -74,9 +78,15 @@ test('usuarios: paginación global, filtros, respuestas tardías y desactivació
                     }
                 });
             }
-            const match = p.match(/\/security\/users\/(\d+)\/deactivate$/);
-            if (match && req.method() === 'PATCH') {
-                const item = rows.find(row => row.id === Number(match[1])); item.active = false;
+            const match = p.match(/\/security\/users\/(\d+)(\/deactivate)?$/);
+            const item = match && rows.find(row => row.id === Number(match[1]));
+            if (item && !match[2] && req.method() === 'PUT') {
+                const { email } = req.postDataJSON();
+                item.email = email;
+                return route.fulfill({ json: item });
+            }
+            if (item && match[2] && req.method() === 'PATCH') {
+                item.active = false;
                 return route.fulfill({ json: item });
             }
             return route.fulfill({ status: 404, json: {} });
@@ -92,16 +102,40 @@ test('usuarios: paginación global, filtros, respuestas tardías y desactivació
         assert.match(await page.locator('tbody').innerText(), /OTRA/);
         await page.getByRole('button', { name: 'Siguiente' }).click();
         await page.getByText('Mostrando 11 a 14 de 14 registros').waitFor();
+        await page.getByRole('button', { name: 'Editar a USUARIO 14' }).click();
+        const editDialog = page.getByRole('dialog');
+        await editDialog.getByLabel('Correo electrónico').fill('usuario14.editado@example.invalid');
+        await editDialog.getByRole('button', { name: 'Guardar cambios' }).click();
+        await editDialog.waitFor({ state: 'hidden' });
+        await page.getByText('usuario14.editado@example.invalid', { exact: true }).waitFor();
+        await page.getByText('Mostrando 11 a 14 de 14 registros').waitFor();
+
         page.once('dialog', dialog => dialog.accept());
         await page.getByRole('button', { name: 'Desactivar a USUARIO 14' }).click();
         await page.getByText('Mostrando 11 a 14 de 14 registros').waitFor();
-        await page.getByRole('button', { name: 'Desactivar a USUARIO 14' }).waitFor();
-        await page.waitForFunction(() => document.querySelector('[aria-label="Desactivar a USUARIO 14"]')?.disabled === true);
+        await page.getByRole('row', { name: /USUARIO 14/ }).getByText('Inactivo', { exact: true }).waitFor();
         assert.equal(await page.getByRole('button', { name: 'Desactivar a USUARIO 14' }).isDisabled(), true);
-        await page.getByLabel('Filtrar por sucursal').selectOption('2');
-        await page.getByLabel('Filtrar por rol').selectOption('2');
+        const branchFilter = page.getByLabel('Filtrar por sucursal');
+        const roleFilter = page.getByLabel('Filtrar por rol');
+        const refreshButton = page.getByRole('button', { name: 'Actualizar', exact: true });
+        await branchFilter.selectOption('2');
+        await roleFilter.selectOption('2');
         await page.getByText('Mostrando 1 a 4 de 4 registros').waitFor();
         assert.match(await page.locator('tbody').innerText(), /USUARIO 14/);
+
+        rejectFilters = true;
+        await refreshButton.click();
+        const filtersError = page.getByText(/No se pudieron cargar los filtros/);
+        await filtersError.waitFor();
+        await page.getByText('Mostrando 1 a 4 de 4 registros').waitFor();
+        assert.equal(await branchFilter.inputValue(), '2');
+        assert.equal(await roleFilter.inputValue(), '2');
+        assert.deepEqual(await branchFilter.locator('option').allTextContents(), ['Todas las sucursales', 'CENTRAL', 'OTRA']);
+        assert.deepEqual(await roleFilter.locator('option').allTextContents(), ['Todos los roles', 'ROL A', 'ROL B']);
+        rejectFilters = false;
+        await refreshButton.click();
+        await filtersError.waitFor({ state: 'hidden' });
+
         const delayed = page.waitForRequest(req => new URL(req.url()).searchParams.get('q') === 'tardio');
         await page.getByLabel('Buscar usuarios').fill('tardio');
         await delayed;
@@ -112,8 +146,10 @@ test('usuarios: paginación global, filtros, respuestas tardías y desactivació
         await page.getByLabel('Buscar usuarios').fill('error500');
         await page.getByRole('alert').waitFor();
         assert.equal(await page.locator('tbody tr').count(), 0);
-        await page.getByRole('button', { name: 'Actualizar', exact: true }).click();
-        await page.getByRole('alert').waitFor();
+        rejectSearch = false;
+        await refreshButton.click();
+        await page.getByText('No hay usuarios para los filtros seleccionados.').waitFor();
+        assert.equal(await page.getByRole('alert').count(), 0);
         assert.ok(requests.some(r => r.page === 1));
         assert.ok(requests.some(r => r.role === 2 && r.branch === 2));
         assert.ok(requests.every(r => r.size === 10));

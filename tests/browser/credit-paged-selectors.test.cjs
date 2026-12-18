@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-test('solicitud: selecciona más allá de la primera página y conserva la selección', async () => {
+test('solicitud: conserva la selección al paginar y actualiza los vehículos al volver a abrir', async () => {
     const dist = path.resolve(__dirname, '../../dist');
     const server = http.createServer((req, res) => {
         const pathname = new URL(req.url, 'http://localhost').pathname;
@@ -70,7 +70,8 @@ test('solicitud: selecciona más allá de la primera página y conserva la selec
                 const isCustomer = p.endsWith('/customers/page');
                 const q = (url.searchParams.get('q') || '').toLowerCase();
                 const n = Number(url.searchParams.get('page') || 0), size = Number(url.searchParams.get('size'));
-                requests.push({ type: isCustomer ? 'cliente' : 'vehículo', page: n, size, status: url.searchParams.get('status') });
+                const status = url.searchParams.get('status');
+                requests.push({ type: isCustomer ? 'cliente' : 'vehículo', page: n, size, status });
                 if (isCustomer && errorCustomer)
                     return route.fulfill({ status: 500, json: {} });
                 if (isCustomer && q === 'tardio') {
@@ -88,7 +89,11 @@ test('solicitud: selecciona más allá de la primera página y conserva la selec
                     } catch { /* cancelada */ }
                     return;
                 }
-                const found = (isCustomer ? customers : vehicles).filter(item => (isCustomer ? `${item.fullName} ${item.documentNumber}` : `${item.brand} ${item.model}`).toLowerCase().includes(q));
+                const found = (isCustomer ? customers : vehicles).filter(item => {
+                    if (!isCustomer && item.status !== status) return false;
+                    const text = isCustomer ? `${item.fullName} ${item.documentNumber}` : `${item.brand} ${item.model}`;
+                    return text.toLowerCase().includes(q);
+                });
                 return route.fulfill({
                     json: {
                         items: found.slice(n * size, (n + 1) * size),
@@ -123,9 +128,13 @@ test('solicitud: selecciona más allá de la primera página y conserva la selec
                     }
                 });
             if (p.endsWith('/credit-applications')) {
-                if (req.method() === 'POST')
-                    submissions.push(req.postDataJSON());
-                return route.fulfill({ json: req.method() === 'POST' ? {} : [] });
+                if (req.method() === 'POST') {
+                    const submission = req.postDataJSON();
+                    submissions.push(submission);
+                    vehicles.find(item => item.id === submission.vehicleId).status = 'RESERVED';
+                    return route.fulfill({ json: {} });
+                }
+                return route.fulfill({ json: [] });
             }
             return route.fulfill({ status: 404, json: {} });
         });
@@ -143,7 +152,11 @@ test('solicitud: selecciona más allá de la primera página y conserva la selec
         await dialog.getByLabel('Cliente solicitante', { exact: true }).selectOption('14');
         await dialog.getByRole('button', { name: 'Página siguiente: Vehículo a financiar' }).click();
         await dialog.getByLabel('Vehículo a financiar', { exact: true }).selectOption('114');
-        assert.equal(await dialog.getByLabel('Precio de venta (S/)').inputValue(), '4513');
+        assert.equal(await dialog.getByLabel('Precio de venta (S/)').inputValue(), '4,513.00');
+
+        await dialog.getByRole('button', { name: 'Página anterior: Cliente solicitante' }).click();
+        await dialog.getByText('14 resultado(s) · Se conserva la selección · Página 1 de 2', { exact: true }).waitFor();
+        assert.equal(await dialog.getByLabel('Cliente solicitante', { exact: true }).inputValue(), '14');
         // El filtro puede no incluir la seleccion, pero esta se conserva.
         await dialog.getByLabel('Buscar cliente').fill('no existe');
         await dialog.getByText(/0 resultado\(s\) · Se conserva la selección/).waitFor();
@@ -183,7 +196,11 @@ test('solicitud: selecciona más allá de la primera página y conserva la selec
         await page.getByRole('button', { name: 'Nueva solicitud' }).click();
         await dialog.getByLabel('Cliente solicitante', { exact: true }).waitFor();
         assert.equal(await dialog.getByLabel('Cliente solicitante', { exact: true }).inputValue(), '');
-        assert.equal(await dialog.getByLabel('Vehículo a financiar', { exact: true }).inputValue(), '');
+        const vehicle = dialog.getByLabel('Vehículo a financiar', { exact: true });
+        assert.equal(await vehicle.inputValue(), '');
+        await dialog.getByRole('button', { name: 'Página siguiente: Vehículo a financiar' }).click();
+        await dialog.getByText('13 resultado(s) · Página 2 de 2', { exact: true }).waitFor();
+        assert.equal(await vehicle.locator('option[value="114"]').count(), 0);
     } finally {
         if (browser) await browser.close();
         await new Promise(resolve => server.close(resolve));

@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building, FileText, Key, Percent, Save } from 'lucide-react';
 import { apiErrorMessage } from '../api/http';
-import { settingsApi, type CompanySettings, type CreditPolicy, type Integrations } from '../api/settingsApi';
+import { creditLimitsQueryKey, settingsApi, type CompanySettings, type CreditPolicy, type Integrations } from '../api/settingsApi';
+import type { AuthUser } from '../api/securityApi';
 import ContractTemplatesPanel from '../components/ContractTemplatesPanel';
 import { useAuthStore } from '../stores/authStore';
 import { uppercaseUncontrolled } from '../utils/uppercase';
@@ -19,54 +21,57 @@ const label = 'block text-sm font-medium text-slate-700';
 const rate = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const amount = new Intl.NumberFormat('es-PE');
 
-type LoadState =
-    | { revision: number; company: CompanySettings; policy: CreditPolicy; integrations: Integrations }
-    | { revision: number; error: string };
-
 /**
  * Consulta los ajustes vigentes y permite editarlos con el permiso de escritura.
  * @author DarwinG
  */
 export default function Configuracion() {
     const session = useAuthStore(state => state.user);
-    return session ? <SettingsPanel key={session.id} canWrite={session.permissions.includes('settings:write')} /> : null;
+    return session ? <SettingsPanel key={`${session.id}:${session.branchId}`} session={session} /> : null;
 }
 
-function SettingsPanel({ canWrite }: { canWrite: boolean }) {
+function SettingsPanel({ session }: { session: AuthUser }) {
+    const queryClient = useQueryClient();
+    const canWrite = session.permissions.includes('settings:write');
     const [section, setSection] = useState<Section>('empresa');
-    const [revision, setRevision] = useState(0);
-    const [result, setResult] = useState<LoadState | null>(null);
     const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
     const [saving, setSaving] = useState(false);
     const writing = useRef(false);
-    const loaded = result?.revision === revision ? result : null;
-
-    useEffect(() => {
-        const controller = new AbortController();
-        const signal = controller.signal;
-        Promise.all([settingsApi.company(signal), settingsApi.policy(signal), settingsApi.integrations(signal)])
-            .then(([company, policy, integrations]) => {
-                if (!signal.aborted) setResult({ revision, company, policy, integrations });
-            })
-            .catch((reason: unknown) => {
-                if (!signal.aborted) setResult({ revision, error: apiErrorMessage(reason) });
-            });
-        return () => controller.abort();
-    }, [revision]);
+    const settingsKey = ['settings', 'configuration', session.id, session.branchId] as const;
+    const { data, error: failure, isPending, isFetching, refetch } = useQuery({
+        queryKey: settingsKey,
+        queryFn: async ({ signal }) => {
+            const [company, policy, integrations] = await Promise.all([
+                settingsApi.company(signal),
+                settingsApi.policy(signal),
+                settingsApi.integrations(signal),
+            ]);
+            return { company, policy, integrations };
+        },
+        staleTime: 0,
+        networkMode: 'always',
+        retry: false,
+        refetchOnWindowFocus: false,
+    });
+    const loading = isPending || isFetching;
+    const loaded = !loading && !failure ? data : undefined;
+    const loadError = !loading && failure ? apiErrorMessage(failure) : '';
 
     function reload() {
         setNotice(null);
-        setRevision(value => value + 1);
+        void refetch();
     }
 
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        if (!canWrite || writing.current || !loaded || 'error' in loaded || section === 'integraciones' || section === 'contratos') return;
+        if (!canWrite || writing.current || !loaded || section === 'integraciones' || section === 'contratos'
+            || useAuthStore.getState().user !== session) return;
         const fields = new FormData(event.currentTarget);
         writing.current = true;
         setSaving(true);
         setNotice(null);
         try {
+            let updated: typeof loaded;
             if (section === 'empresa') {
                 const company = await settingsApi.updateCompany({
                     version: loaded.company.version,
@@ -74,17 +79,23 @@ function SettingsPanel({ canWrite }: { canWrite: boolean }) {
                     taxId: String(fields.get('taxId') ?? '').trim(),
                     fiscalAddress: String(fields.get('fiscalAddress') ?? '').trim(),
                 });
-                setResult({ ...loaded, company });
+                updated = { ...loaded, company };
             } else {
                 const policy = await settingsApi.updatePolicy({
                     version: loaded.policy.version,
                     maxInstallments: Number(fields.get('maxInstallments')),
                 });
-                setResult({ ...loaded, policy });
+                updated = { ...loaded, policy };
+            }
+            if (useAuthStore.getState().user !== session) return;
+            queryClient.setQueryData(settingsKey, updated);
+            if (section === 'creditos') {
+                void queryClient.invalidateQueries({ queryKey: creditLimitsQueryKey });
             }
             setNotice({ text: 'Cambios guardados.', error: false });
         } catch (reason) {
-            setNotice({ text: apiErrorMessage(reason), error: true });
+            if (useAuthStore.getState().user === session)
+                setNotice({ text: apiErrorMessage(reason), error: true });
         } finally {
             writing.current = false;
             setSaving(false);
@@ -106,14 +117,14 @@ function SettingsPanel({ canWrite }: { canWrite: boolean }) {
                 </nav>
                 <div className="w-full min-w-0 flex-1 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
                     {section === 'contratos' ? <ContractTemplatesPanel canWrite={canWrite} /> : <>
-                        {!loaded && <p role="status" className="p-6 text-sm text-slate-600">Cargando configuración…</p>}
-                        {loaded && 'error' in loaded && (
+                        {loading && <p role="status" className="p-6 text-sm text-slate-600">Cargando configuración…</p>}
+                        {loadError && (
                             <div className="space-y-3 p-6 text-sm">
-                                <p role="alert" className="text-rose-700">{loaded.error}</p>
+                                <p role="alert" className="text-rose-700">{loadError}</p>
                                 <button type="button" onClick={reload} className="rounded border px-3 py-2">Reintentar</button>
                             </div>
                         )}
-                        {loaded && !('error' in loaded) && (
+                        {loaded && (
                             <form onSubmit={submit}>
                                 <fieldset disabled={saving || !canWrite} className="min-w-0 space-y-5 p-6">
                                     {section === 'empresa' && <CompanyFields key={loaded.company.version} company={loaded.company} />}

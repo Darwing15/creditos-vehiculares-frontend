@@ -3,9 +3,10 @@ import type { FormEvent } from 'react';
 import { cashApi } from '../api/cashApi';
 import type { CashMovementKind, CashSession } from '../api/cashApi';
 import { apiErrorMessage } from '../api/http';
-import { amountValidation, normalizeAmountEntry } from '../utils/amounts';
+import { amountValidation } from '../utils/amounts';
 import { formatCashAmount } from '../utils/cashFormat';
 import { uppercaseUncontrolled } from '../utils/uppercase';
+import AmountInput from './AmountInput';
 
 export type CashOperation =
     | { kind: 'open' }
@@ -34,10 +35,12 @@ export default function ModalOperacionCaja({ operation, onDismiss, onSaved }: Pr
     const dialog = useRef<HTMLDialogElement>(null);
     const requestId = useRef<string | undefined>(undefined);
     const submitting = useRef(false);
+    const [amount, setAmount] = useState('');
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
     const { kind } = operation;
     const isMovement = kind === 'INCOME' || kind === 'EXPENSE';
+    const minimumAmount = isMovement ? 0.01 : 0;
     const amountLabel = { open: 'Monto de apertura', close: 'Efectivo contado', INCOME: 'Monto', EXPENSE: 'Monto' }[kind];
 
     useEffect(() => {
@@ -50,8 +53,7 @@ export default function ModalOperacionCaja({ operation, onDismiss, onSaved }: Pr
         event.preventDefault();
         if (submitting.current) return;
         const data = new FormData(event.currentTarget);
-        const amount = normalizeAmountEntry(String(data.get('amount') ?? ''));
-        const amountError = amountValidation(amount, isMovement ? 0.01 : 0);
+        const amountError = amountValidation(amount, minimumAmount);
         if (!amount || amountError) {
             setError(amountError || 'Ingresa el monto de la operación.');
             return;
@@ -103,9 +105,11 @@ export default function ModalOperacionCaja({ operation, onDismiss, onSaved }: Pr
                     )}
                     <label className="block text-sm font-medium text-slate-700">
                         {amountLabel} (S/)
-                        <input
-                            name="amount"
-                            inputMode="decimal"
+                        <AmountInput
+                            id="cash-operation-amount"
+                            value={amount}
+                            onValueChange={setAmount}
+                            min={minimumAmount}
                             placeholder="0.00"
                             required
                             disabled={saving}

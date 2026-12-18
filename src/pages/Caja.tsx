@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowUpRight, DollarSign, Lock, PlusCircle, RefreshCw, Unlock } from 'lucide-react';
 import { cashApi } from '../api/cashApi';
-import type { CashSession } from '../api/cashApi';
 import { apiErrorMessage } from '../api/http';
+import type { AuthUser } from '../api/securityApi';
 import ModalOperacionCaja from '../components/ModalOperacionCaja';
 import type { CashOperation } from '../components/ModalOperacionCaja';
 import { useAuthStore } from '../stores/authStore';
@@ -10,36 +11,44 @@ import { formatCashAmount, formatCashDate } from '../utils/cashFormat';
 
 const secondary = 'inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 const primary = 'inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800';
+type CashQueryKey = readonly ['cash', userId: number, branchId: number];
+const cashQueryOptions = {
+    // Los pagos en efectivo de Cobranza pueden cambiar la caja entre visitas.
+    staleTime: 0,
+    networkMode: 'always',
+    retry: false,
+    refetchOnWindowFocus: false,
+} as const;
 
 export default function Caja() {
     const user = useAuthStore(state => state.user);
     if (!user) return null;
     const canWrite = user.permissions.includes('cash:write');
-    return <CajaSucursal key={`${user.id}-${user.branchId}-${canWrite}`} branchName={user.branchName} canWrite={canWrite} />;
+    return <CajaSucursal key={`${user.id}-${user.branchId}-${canWrite}`} user={user} canWrite={canWrite} />;
 }
 
-function CajaSucursal({ branchName, canWrite }: { branchName: string; canWrite: boolean }) {
-    const [sessions, setSessions] = useState<CashSession[] | null>(null);
-    const [error, setError] = useState('');
-    const [revision, setRevision] = useState(0);
+function CajaSucursal({ user, canWrite }: { user: AuthUser; canWrite: boolean }) {
+    const queryClient = useQueryClient();
     const [selectedId, setSelectedId] = useState<number | null>(null);
     const [operation, setOperation] = useState<CashOperation | null>(null);
+    const cashKey: CashQueryKey = ['cash', user.id, user.branchId];
+    const { data, error: failure, isPending, isFetching } = useQuery({
+        ...cashQueryOptions,
+        queryKey: [...cashKey, 'sessions'],
+        queryFn: ({ signal }) => cashApi.recentSessions(signal),
+    });
+    const loading = isPending || isFetching;
+    const sessions = !loading && !failure ? data : undefined;
+    const error = !loading && failure ? apiErrorMessage(failure) : '';
     const latest = sessions?.[0];
     const session = sessions?.find(item => item.id === selectedId) ?? latest;
     const isOpen = session?.closedAt === null;
 
-    useEffect(() => {
-        const controller = new AbortController();
-        cashApi.recentSessions(controller.signal).then(setSessions).catch(failure => {
-            if (!controller.signal.aborted) setError(apiErrorMessage(failure));
-        });
-        return () => controller.abort();
-    }, [revision]);
-
     function refresh() {
-        setError('');
-        setSessions(null);
-        setRevision(value => value + 1);
+        if (useAuthStore.getState().user === user) {
+            // Descarta el saldo y el contador anteriores antes de habilitar otro arqueo.
+            void queryClient.resetQueries({ queryKey: cashKey });
+        }
     }
 
     function finishOperation() {
@@ -53,7 +62,7 @@ function CajaSucursal({ branchName, canWrite }: { branchName: string; canWrite: 
             <header className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                     <h1 className="text-2xl font-bold text-slate-800">Control de Caja Chica</h1>
-                    <p className="mt-1 text-slate-500">{branchName} · Operaciones en efectivo</p>
+                    <p className="mt-1 text-slate-500">{user.branchName} · Operaciones en efectivo</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                     <button type="button" className={secondary} onClick={refresh}>
@@ -73,7 +82,7 @@ function CajaSucursal({ branchName, canWrite }: { branchName: string; canWrite: 
             </header>
 
             {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
-            {!sessions && !error && <p role="status" className="text-sm text-slate-600">Cargando caja…</p>}
+            {loading && <p role="status" className="text-sm text-slate-600">Cargando caja…</p>}
             {sessions?.length === 0 && (
                 <p className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
                     Esta sucursal todavía no tiene sesiones de caja.
@@ -130,7 +139,7 @@ function CajaSucursal({ branchName, canWrite }: { branchName: string; canWrite: 
                                 </div>
                             )}
                         </div>
-                        <CashMovements key={session.id} sessionId={session.id} />
+                        <CashMovements key={session.id} cashKey={cashKey} sessionId={session.id} />
                     </section>
                 </>
             )}
@@ -152,27 +161,16 @@ function CashTotal({ label, amount, color }: { label: string; amount: number; co
     );
 }
 
-function CashMovements({ sessionId }: { sessionId: number }) {
+function CashMovements({ cashKey, sessionId }: { cashKey: CashQueryKey; sessionId: number }) {
     const [page, setPage] = useState(0);
-    const [result, setResult] = useState<Awaited<ReturnType<typeof cashApi.movements>> | null>(null);
-    const [error, setError] = useState('');
+    const { data: result, error, isPending, isFetching } = useQuery({
+        ...cashQueryOptions,
+        queryKey: [...cashKey, 'movements', sessionId, page],
+        queryFn: ({ signal }) => cashApi.movements(sessionId, page, signal),
+    });
 
-    useEffect(() => {
-        const controller = new AbortController();
-        cashApi.movements(sessionId, page, controller.signal).then(setResult).catch(failure => {
-            if (!controller.signal.aborted) setError(apiErrorMessage(failure));
-        });
-        return () => controller.abort();
-    }, [sessionId, page]);
-
-    function changePage(nextPage: number) {
-        setError('');
-        setResult(null);
-        setPage(nextPage);
-    }
-
-    if (error) return <p role="alert" className="p-4 text-sm text-rose-800">{error}</p>;
-    if (!result) return <p role="status" className="p-4 text-sm text-slate-600">Cargando movimientos…</p>;
+    if (isPending || isFetching) return <p role="status" className="p-4 text-sm text-slate-600">Cargando movimientos…</p>;
+    if (error) return <p role="alert" className="p-4 text-sm text-rose-800">{apiErrorMessage(error)}</p>;
     if (!result.items.length) return <p className="p-4 text-sm text-slate-600">Esta sesión todavía no tiene movimientos.</p>;
 
     return (
@@ -215,9 +213,9 @@ function CashMovements({ sessionId }: { sessionId: number }) {
             </div>
             {(page > 0 || result.hasNext) && (
                 <nav aria-label="Páginas de movimientos" className="flex items-center justify-end gap-3 border-t border-slate-100 p-3 text-sm text-slate-600">
-                    <button type="button" className={secondary} disabled={page === 0} onClick={() => changePage(page - 1)}>Anterior</button>
+                    <button type="button" className={secondary} disabled={page === 0} onClick={() => setPage(page - 1)}>Anterior</button>
                     <span>Página {page + 1}</span>
-                    <button type="button" className={secondary} disabled={!result.hasNext} onClick={() => changePage(page + 1)}>Siguiente</button>
+                    <button type="button" className={secondary} disabled={!result.hasNext} onClick={() => setPage(page + 1)}>Siguiente</button>
                 </nav>
             )}
         </>

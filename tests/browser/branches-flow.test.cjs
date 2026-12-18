@@ -33,6 +33,7 @@ test('sucursales: consulta, permisos, escrituras y conflictos', { timeout: 60_00
         { id: 14, fullName: 'Personal de otra sede', branchId: 3, active: true },
     ];
     let firstListFails = true;
+    let rejectStaffList = false;
     let loseNextConfirmation = false;
     const writes = [];
     let browser;
@@ -65,7 +66,7 @@ test('sucursales: consulta, permisos, escrituras y conflictos', { timeout: 60_00
                     return route.fulfill({ json: { token: 'token-prueba', tokenType: 'Bearer', expiresIn: 600 } });
                 if (endpoint === '/api/auth/me') return route.fulfill({ json: user });
                 if (endpoint === '/api/security/users' && method === 'GET' && permissions.includes(usersRead))
-                    return route.fulfill({ json: staff });
+                    return rejectStaffList ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: staff });
                 if (endpoint === '/api/security/branches' && method === 'GET' && permissions.includes(read)) {
                     if (firstListFails) {
                         firstListFails = false;
@@ -116,14 +117,26 @@ test('sucursales: consulta, permisos, escrituras y conflictos', { timeout: 60_00
 
         const { page } = await login([read, write, usersRead]);
         const add = page.getByRole('button', { name: 'Agregar sucursal' });
+        const refresh = page.getByRole('button', { name: 'Actualizar listado' });
         const search = page.getByRole('searchbox', { name: 'Buscar sucursales' });
         const dialog = page.getByRole('dialog');
         const card = name => page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
 
         await page.getByText('Servicio no disponible.', { exact: false }).waitFor();
         assert.equal(await add.isDisabled(), true);
-        await page.getByRole('button', { name: 'Actualizar listado' }).click();
+        await refresh.click();
         await card('Sede María').getByText('Responsable: Ana Norte').waitFor();
+
+        rejectStaffList = true;
+        await refresh.click();
+        await card('Sede María').getByText('Responsable: Usuario #11').waitFor();
+        await card('Sede María').getByRole('button', { name: 'Configurar sede' }).click();
+        assert.equal(await dialog.locator('input[name="managerId"]').inputValue(), '11');
+        await dialog.getByRole('button', { name: 'Cancelar' }).click();
+        rejectStaffList = false;
+        await refresh.click();
+        await card('Sede María').getByText('Responsable: Ana Norte').waitFor();
+
         assert.equal(await page.getByRole('note', { name: 'Vista de demostración' }).count(), 0);
         assert.equal(await page.getByText('Efectivo en Caja').count(), 0);
         await search.fill('PERU');

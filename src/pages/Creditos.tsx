@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search, Plus, Filter, Clock, CheckCircle, RefreshCw } from 'lucide-react';
 import ModalNuevoCredito from '../components/ModalNuevoCredito';
 import ModalAprobarSolicitud from '../components/ModalAprobarSolicitud';
@@ -6,12 +7,11 @@ import ModalPropuestaCronograma from '../components/ModalPropuestaCronograma';
 import ModalFormalizarCredito from '../components/ModalFormalizarCredito';
 import ListPagination from '../components/ListPagination';
 import { creditApplicationsApi } from '../api/creditApplicationsApi';
-import type {
-  ApplicationStatus, CreditApplication,
-  CreditApplicationPage, CreditApplicationPageItem
-} from '../api/creditApplicationsApi';
+import type { ApplicationStatus, CreditApplication, CreditApplicationPageItem } from '../api/creditApplicationsApi';
 import { apiErrorMessage } from '../api/http';
 import { useAuthStore } from '../stores/authStore';
+
+const PAGE_SIZE = 10;
 
 /** Etiquetas de presentacion; conserva los codigos del contrato HTTP. 
  * @author DarwinG 
@@ -39,6 +39,7 @@ const statusStyles: Record<ApplicationStatus, string> = {
  */
 export default function Creditos() {
   const user = useAuthStore(state => state.user);
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<{ session: typeof user; code: string } | null>(null);
   const [formalization, setFormalization] = useState<{
@@ -53,71 +54,44 @@ export default function Creditos() {
   const [notice, setNotice] = useState('');
   const [status, setStatus] = useState<ApplicationStatus>('PENDING');
   const [search, setSearch] = useState('');
+  const [debouncedTerm, setDebouncedTerm] = useState('');
   const [page, setPage] = useState(0);
-  const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState<{
-    session: typeof user;
-    status: ApplicationStatus;
-    term: string;
-    page: number;
-    revision: number;
-    data: CreditApplicationPage | null;
-    error: string
-  } | null>(null);
-  const requestVersion = useRef({ version: 0 });
   const canRead = user?.permissions.includes('credit-applications:read') ?? false;
   const canCreate = ['credit-applications:create', 'customers:read', 'vehicles:read']
     .every(permission => user?.permissions.includes(permission));
   const term = search.trim();
-  const current = result?.session === user && result.status === status && result.term === term && result.page === page && result.revision === revision ? result : null;
-  const loading = current === null;
+  const waitingForSearch = term !== debouncedTerm;
+  const applicationsKey = ['credit-applications', user?.id, user?.branchId, 'page'] as const;
   const selectedItem = selected?.session === user ? selected.item : null;
 
   useEffect(() => {
-    const tracker = requestVersion.current;
-    const version = ++tracker.version;
-    const controller = new AbortController();
-    async function load() {
-      if (!canRead) return;
-      try {
-        const data = await creditApplicationsApi.searchPage(status, term, page, 10, controller.signal);
-        if (controller.signal.aborted || tracker.version !== version || useAuthStore.getState().user !== user) return;
-        const lastPage = Math.max(0, data.totalPages - 1);
-        if (page > lastPage) {
-          setPage(lastPage);
-          return;
-        }
-        setResult({
-          session: user,
-          status,
-          term,
-          page,
-          revision,
-          data,
-          error: ''
-        });
-      } catch (failure) {
-        if (!controller.signal.aborted && tracker.version === version && useAuthStore.getState().user === user)
-          setResult({
-            session: user,
-            status,
-            term,
-            page,
-            revision,
-            data: null,
-            error: apiErrorMessage(failure)
-          });
-      }
+    const timer = window.setTimeout(() => setDebouncedTerm(term), 300);
+    return () => window.clearTimeout(timer);
+  }, [term]);
+
+  const { data: result, error: failure, isPending, isFetching } = useQuery({
+    queryKey: [...applicationsKey, status, term, page, PAGE_SIZE],
+    queryFn: ({ signal }) => creditApplicationsApi.searchPage(status, term, page, PAGE_SIZE, signal),
+    enabled: canRead && !waitingForSearch,
+    staleTime: 0,
+    networkMode: 'always',
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const loading = waitingForSearch || isPending || isFetching;
+  const data = !loading && !failure ? result : undefined;
+  const error = !loading && failure ? apiErrorMessage(failure) : '';
+  const lastPage = data ? Math.max(0, data.totalPages - 1) : page;
+  if (canRead && page > lastPage) {
+    setPage(lastPage);
+  }
+
+  function refreshApplications() {
+    if (canRead && useAuthStore.getState().user === user) {
+      // Una aprobación cambia tanto el listado de pendientes como el de aprobadas.
+      void queryClient.resetQueries({ queryKey: applicationsKey });
     }
-    const timer = window.setTimeout(() => {
-      void load();
-    }, 300);
-    return () => {
-      tracker.version++;
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [status, term, page, revision, canRead, user]);
+  }
 
   if (!canRead) return <p role="alert" className="p-6">No tienes permiso para consultar solicitudes de crédito.</p>;
 
@@ -136,7 +110,7 @@ export default function Creditos() {
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex gap-3 rounded-xl border border-slate-200 bg-white p-4">
           <Clock className="text-amber-600" /><div><p>Solicitudes en filtro</p>
-            <b>{loading ? 'Cargando…' : current?.error ? 'Sin datos' : current?.data?.totalElements ?? 0}</b></div>
+            <b>{loading ? 'Cargando…' : error ? 'Sin datos' : data?.totalElements ?? 0}</b></div>
         </div>
         <div className="flex gap-3 rounded-xl border border-slate-200 bg-white p-4">
           <CheckCircle className="text-emerald-600" /><div><p>Estado consultado</p><b>{statusLabels[status]}</b></div>
@@ -155,10 +129,10 @@ export default function Creditos() {
             <option value="REJECTED">Rechazadas</option><option value="CANCELLED">Canceladas</option><option value="EXPIRED">Vencidas</option>
           </select>
         </label>
-        <button disabled={loading} onClick={() => setRevision(value => value + 1)} aria-label="Actualizar solicitudes"
+        <button disabled={loading} onClick={refreshApplications} aria-label="Actualizar solicitudes"
           className="rounded-lg border border-slate-200 px-3 disabled:opacity-50"><RefreshCw size={18} /></button>
       </div>
-      {current?.error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-700">{current.error}</p>}
+      {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-700">{error}</p>}
       {notice && canRead && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-800">{notice}</p>}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <div className="overflow-x-auto">
@@ -173,9 +147,9 @@ export default function Creditos() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? <tr><td colSpan={7} className="p-8 text-center">Cargando…</td></tr>
-                : current?.error ? <tr><td colSpan={7} className="p-8 text-center">No se pudo consultar el listado.</td></tr>
-                  : !current?.data?.items.length ? <tr><td colSpan={7} className="p-8 text-center">No hay solicitudes para este filtro.</td></tr>
-                    : current.data.items.map(item => {
+                : error ? <tr><td colSpan={7} className="p-8 text-center">No se pudo consultar el listado.</td></tr>
+                  : !data?.items.length ? <tr><td colSpan={7} className="p-8 text-center">No hay solicitudes para este filtro.</td></tr>
+                    : data.items.map(item => {
                       const row = item.application; return <tr key={row.applicationCode}>
                         <td className="px-6 py-4 font-mono text-center">{row.applicationNumber}</td>
                         <td className="px-6 py-4 text-center">{item.customerName ?? `Cliente #${row.customerId}`}</td>
@@ -204,9 +178,9 @@ export default function Creditos() {
             </tbody>
           </table>
         </div>
-        {current?.data && <ListPagination total={current.data.totalElements} page={page} pageSize={10} onPageChange={setPage} />}
+        {data && <ListPagination total={data.totalElements} page={page} pageSize={PAGE_SIZE} onPageChange={setPage} />}
       </div>
-      <ModalNuevoCredito key={`${user?.id}:${user?.branchId}`} isOpen={open && canCreate} onClose={() => setOpen(false)} onCreated={() => setRevision(value => value + 1)} />
+      <ModalNuevoCredito key={`${user?.id}:${user?.branchId}`} isOpen={open && canCreate} onClose={() => setOpen(false)} onCreated={refreshApplications} />
       {preview?.session === user && canRead && <ModalPropuestaCronograma key={`${preview.code}:${user?.id}:${user?.branchId}`}
         applicationCode={preview.code} onClose={() => setPreview(null)} />}
       {formalization?.session === user && canRead && <ModalFormalizarCredito key={`${formalization.code}:${formalization.mode}:${user?.id}`}
@@ -220,7 +194,7 @@ export default function Creditos() {
         onApproved={(approved: CreditApplication) => {
           setSelected(null);
           setNotice(`Solicitud ${approved.applicationNumber} aprobada. Puedes consultarla en el filtro Aprobadas.`);
-          setRevision(value => value + 1);
+          refreshApplications();
         }} />}
     </div>
   );

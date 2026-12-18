@@ -12,7 +12,7 @@ const server = http.createServer((req, res) => {
     res.setHeader('Content-Type', ext === '.js' ? 'text/javascript' : ext === '.css' ? 'text/css' : 'text/html');
     fs.createReadStream(target).on('error', () => { res.statusCode = 404; res.end(); }).pipe(res);
 });
-test('clientes: CE corto y alfanumérico, límite de caracteres y consulta exclusiva de DNI', async () => {
+test('clientes: alta, consulta exclusiva de DNI y caché aislada por sesión', async () => {
     let browser;
     try {
         await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -20,6 +20,8 @@ test('clientes: CE corto y alfanumérico, límite de caracteres y consulta exclu
         browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
         const page = await browser.newPage();
         const payloads = []; let lookups = 0;
+        let customers = [];
+        let listRequests = 0;
         const user = {
             id: 1,
             fullName: 'OPERADOR',
@@ -43,6 +45,8 @@ test('clientes: CE corto y alfanumérico, límite de caracteres y consulta exclu
                 });
             if (p.endsWith('/auth/me'))
                 return route.fulfill({ json: user });
+            if (p.endsWith('/auth/logout-all'))
+                return route.fulfill({ status: 204 });
             if (p.endsWith('/auth/renew'))
                 return route.fulfill({
                     json: {
@@ -63,31 +67,46 @@ test('clientes: CE corto y alfanumérico, límite de caracteres y consulta exclu
                     }
                 });
             }
-            if (p.endsWith('/customers/page'))
+            if (p.endsWith('/customers/page')) {
+                listRequests++;
                 return route.fulfill({
                     json: {
-                        items: [],
+                        items: customers,
                         page: 0,
                         size: 10,
-                        totalElements: 0,
-                        totalPages: 0
+                        totalElements: customers.length,
+                        totalPages: customers.length ? 1 : 0
                     }
                 });
+            }
             if (p.endsWith('/customers')) {
                 if (route.request().method() === 'POST') {
-                    payloads.push(route.request().postDataJSON());
-                    return route.fulfill({ json: {} });
+                    const payload = route.request().postDataJSON();
+                    payloads.push(payload);
+                    const customer = {
+                        ...payload,
+                        id: payloads.length,
+                        customerCode: `cliente-${payloads.length}`,
+                        branchId: user.branchId,
+                        active: true
+                    };
+                    customers.push(customer);
+                    return route.fulfill({ json: customer });
                 }
                 return route.fulfill({ json: [] });
             }
             return route.fulfill({ json: [] });
         });
+        const loginAndOpenCustomers = async () => {
+            await page.locator('input[type=email]').fill('demo@example.com');
+            await page.locator('#login-password').fill('miClaveAbC#123456');
+            await page.locator('form button[type=submit]').click();
+            await page.waitForURL('**/dashboard');
+            await page.getByRole('link', { name: 'Clientes' }).click();
+        };
         await page.goto(base + '/login');
-        await page.locator('input[type=email]').fill('demo@example.com');
-        await page.locator('#login-password').fill('miClaveAbC#123456');
-        await page.locator('form button[type=submit]').click();
-        await page.waitForURL('**/dashboard');
-        await page.getByRole('link', { name: 'Clientes' }).click();
+        await loginAndOpenCustomers();
+        await page.getByText('No hay clientes para este filtro.').waitFor();
         const open = async () => {
             await page.getByRole('button', { name: 'Registrar cliente' }).click();
             await page.locator('#customers-documentType').selectOption('CE');
@@ -102,6 +121,14 @@ test('clientes: CE corto y alfanumérico, límite de caracteres y consulta exclu
         await save();
         assert.equal(payloads[0].documentNumber, '00045664');
         assert.equal(payloads[0].documentType, 'CE');
+        const savedCustomer = page.getByText('CE: 00045664', { exact: true });
+        await savedCustomer.waitFor();
+
+        const requestsAfterSave = listRequests;
+        await page.getByRole('link', { name: 'Dashboard' }).click();
+        await page.getByRole('link', { name: 'Clientes' }).click();
+        await savedCustomer.waitFor();
+        assert.equal(listRequests, requestsAfterSave, 'Volver a Clientes reutiliza la caché vigente');
         await open();
         const input = page.locator('#customers-documentNumber');
         await input.fill('ab0000000000001');
@@ -131,7 +158,18 @@ test('clientes: CE corto y alfanumérico, límite de caracteres y consulta exclu
         await input.fill('00000001');
         await lookupResponse;
         assert.equal(lookups, 1);
-        console.log('OK: CE corto, alfanumérico de 15, pegado de 16 inválido y consulta exclusiva de DNI');
+
+        await page.keyboard.press('Escape');
+        await page.getByRole('dialog').waitFor({ state: 'hidden' });
+        await savedCustomer.waitFor();
+        await page.getByTitle('Cerrar todas mis sesiones').click();
+        await page.waitForURL('**/login');
+        const requestsBeforeLogin = listRequests;
+        customers = [];
+        await loginAndOpenCustomers();
+        await page.getByText('No hay clientes para este filtro.').waitFor();
+        assert.equal(listRequests, requestsBeforeLogin + 1, 'Un nuevo inicio de sesión consulta de nuevo');
+        assert.equal(await savedCustomer.count(), 0);
     } finally {
         if (browser) await browser.close();
         await new Promise(resolve => server.close(resolve));

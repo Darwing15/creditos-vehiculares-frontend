@@ -1,5 +1,7 @@
 import { api } from './http';
 
+export const creditLimitsQueryKey = ['settings', 'credit-limits'] as const;
+
 export interface CompanySettings {
     legalName: string;
     taxId: string;

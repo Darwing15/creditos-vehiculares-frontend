@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Bell, CheckCircle, CreditCard, MessageCircle, Phone, RefreshCw, Search } from 'lucide-react';
 import { collectionsApi } from '../api/collectionsApi';
-import type { CollectionBand, CollectionItem, CollectionPage, PaymentReceipt, PaymentRequest } from '../api/collectionsApi';
+import type { CollectionBand, CollectionItem, PaymentReceipt, PaymentRequest } from '../api/collectionsApi';
 import { apiErrorMessage } from '../api/http';
+import type { AuthUser } from '../api/securityApi';
 import ListPagination from '../components/ListPagination';
 import ModalRegistrarPago from '../components/ModalRegistrarPago';
 import { useAuthStore } from '../stores/authStore';
@@ -33,49 +35,54 @@ export default function Cobranza() {
     const user = useAuthStore(state => state.user);
     if (!user) return null;
     const canWrite = user.permissions.includes('payments:write');
-    return <BranchCollections key={`${user.id}-${user.branchId}-${canWrite}`} branchName={user.branchName} canWrite={canWrite} />;
+    return <BranchCollections key={`${user.id}-${user.branchId}-${canWrite}`} session={user} canWrite={canWrite} />;
 }
 
-function BranchCollections({ branchName, canWrite }: { branchName: string; canWrite: boolean }) {
+function BranchCollections({ session, canWrite }: { session: AuthUser; canWrite: boolean }) {
+    const queryClient = useQueryClient();
     const [search, setSearch] = useState('');
+    const [debouncedSearch, setDebouncedSearch] = useState('');
     const [band, setBand] = useState<CollectionBand>('ALL');
     const [page, setPage] = useState(0);
-    const [revision, setRevision] = useState(0);
-    const [result, setResult] = useState<CollectionPage | null>(null);
-    const [error, setError] = useState('');
     const [selected, setSelected] = useState<CollectionItem | null>(null);
     const [confirmation, setConfirmation] = useState('');
     const [pending, setPending] = useState<Record<string, PaymentRequest | undefined>>({});
+    const term = search.trim();
+    const waitingForSearch = term !== debouncedSearch;
+    const collectionsKey = ['collections', session.id, session.branchId] as const;
 
     useEffect(() => {
-        const controller = new AbortController();
-        const timer = window.setTimeout(() => {
-            collectionsApi.list(search, band, page, PAGE_SIZE, controller.signal)
-                .then(data => {
-                    if (!controller.signal.aborted)
-                        setResult(data);
-                })
-                .catch(failure => {
-                    if (!controller.signal.aborted)
-                        setError(apiErrorMessage(failure));
-                });
-        }, search ? 250 : 0);
-        return () => {
-            window.clearTimeout(timer);
-            controller.abort();
-        };
-    }, [search, band, page, revision]);
+        const timer = window.setTimeout(() => setDebouncedSearch(term), term ? 250 : 0);
+        return () => window.clearTimeout(timer);
+    }, [term]);
+
+    const { data, error: failure, isPending, isFetching } = useQuery({
+        queryKey: [...collectionsKey, term, band, page, PAGE_SIZE],
+        queryFn: ({ signal }) => collectionsApi.list(term, band, page, PAGE_SIZE, signal),
+        enabled: !waitingForSearch,
+        staleTime: 0,
+        networkMode: 'always',
+        retry: false,
+        refetchOnWindowFocus: false,
+    });
+    const loading = waitingForSearch || isPending || isFetching;
+    const result = !loading && !failure ? data : undefined;
+    const error = !loading && failure ? apiErrorMessage(failure) : '';
+    const lastPage = result ? Math.max(0, Math.ceil(result.totalElements / PAGE_SIZE) - 1) : page;
+    if (page > lastPage) {
+        setPage(lastPage);
+    }
 
     function refresh() {
-        setResult(null);
-        setError('');
-        setRevision(value => value + 1);
+        if (useAuthStore.getState().user === session) {
+            /** Descarta saldos previos al pago y recarga la pagina activa. */
+            void queryClient.resetQueries({ queryKey: collectionsKey });
+        }
     }
 
     function saved(receipt: PaymentReceipt, item: CollectionItem) {
         setSelected(null);
         setConfirmation(`Pago de ${formatCollectionAmount(receipt.amount, item.currency)} registrado para ${item.creditNumber}, cuota ${item.installmentNumber}. Saldo pendiente ${formatCollectionAmount(receipt.balanceAfter, item.currency)}. Código ${receipt.code}.`);
-        if (receipt.balanceAfter === 0 && result?.items.length === 1 && page > 0) setPage(page - 1);
         refresh();
     }
 
@@ -88,7 +95,7 @@ function BranchCollections({ branchName, canWrite }: { branchName: string; canWr
             <header className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                     <h1 className="text-2xl font-bold text-slate-800">Gestión de Cobranzas</h1>
-                    <p className="mt-1 text-slate-500">{branchName} · Saldos contractuales y vencimientos</p>
+                    <p className="mt-1 text-slate-500">{session.branchName} · Saldos contractuales y vencimientos</p>
                 </div>
                 <button type="button" onClick={refresh} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
                     <RefreshCw size={16} /> Actualizar
@@ -111,12 +118,12 @@ function BranchCollections({ branchName, canWrite }: { branchName: string; canWr
                     <span className="sr-only">Buscar cliente o número de crédito</span>
                     <Search size={18} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input type="search" value={search} maxLength={150} placeholder="Buscar cliente o número de crédito…"
-                        onChange={event => { setSearch(event.target.value); setPage(0); refresh(); }}
+                        onChange={event => { setSearch(event.target.value); setPage(0); }}
                         className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-10 pr-3 text-sm outline-emerald-600" />
                 </label>
                 <label>
                     <span className="sr-only">Tramo de mora</span>
-                    <select value={band} onChange={event => { setBand(event.target.value as CollectionBand); setPage(0); refresh(); }}
+                    <select value={band} onChange={event => { setBand(event.target.value as CollectionBand); setPage(0); }}
                         className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-emerald-600">
                         {Object.entries(bands).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                     </select>
@@ -124,7 +131,7 @@ function BranchCollections({ branchName, canWrite }: { branchName: string; canWr
             </div>
 
             {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
-            {!result && !error && <p role="status" className="text-sm text-slate-600">Cargando cartera…</p>}
+            {loading && <p role="status" className="text-sm text-slate-600">Cargando cartera…</p>}
             {result && (
                 <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-label="Cartera de la sucursal">
                     {result.items.length === 0 && <p className="p-6 text-sm text-slate-600">No hay cuotas pendientes para esta búsqueda.</p>}
@@ -183,8 +190,7 @@ function BranchCollections({ branchName, canWrite }: { branchName: string; canWr
                             </table>
                         </div>
                     )}
-                    <ListPagination total={result.totalElements} page={page} pageSize={PAGE_SIZE}
-                        onPageChange={next => { setPage(next); refresh(); }} />
+                    <ListPagination total={result.totalElements} page={page} pageSize={PAGE_SIZE} onPageChange={setPage} />
                 </section>
             )}
             {selected && (

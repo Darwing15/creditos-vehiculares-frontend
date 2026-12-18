@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { Plus } from 'lucide-react';
 import { apiErrorMessage } from '../api/http';
@@ -36,69 +37,56 @@ const inputClass = 'w-full rounded-lg border border-slate-200 px-3 py-2 text-sm 
 const primaryClass = 'rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50';
 const secondaryClass = 'rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 
-type Result<T> = { session: AuthUser; revision: number } & (
-    { data: T; error?: never } | { error: string; data?: never }
-);
+const roleQueryOptions = {
+    staleTime: 0,
+    networkMode: 'always',
+    retry: false,
+    refetchOnWindowFocus: false,
+} as const;
 
 export default function RolesPermisos({ session }: { session: AuthUser }) {
+    const queryClient = useQueryClient();
     const [selection, setSelection] = useState<number | 'new' | null>(null);
-    const [revision, setRevision] = useState(0);
-    const [listResult, setListResult] = useState<Result<{ roles: RoleResponse[]; catalog: string[] }> | null>(null);
-    const [permissionsResult, setPermissionsResult] = useState<(Result<string[]> & { roleId: number }) | null>(null);
     const [notice, setNotice] = useState<{ session: AuthUser; text: string; error?: boolean } | null>(null);
     const [saving, setSaving] = useState(false);
     const writing = useRef(false);
 
-    const list = listResult?.session === session && listResult.revision === revision ? listResult : null;
-    const role = list?.data?.roles.find(item => item.id === selection);
+    const rolesKey = ['roles', session.id, session.branchId] as const;
+    const permissionsKey = (id: number | undefined) => [...rolesKey, 'permissions', id] as const;
+    const listQuery = useQuery({
+        ...roleQueryOptions,
+        queryKey: [...rolesKey, 'list'],
+        queryFn: async ({ signal }) => {
+            const [roles, catalog] = await Promise.all([
+                rolesApi.list(signal),
+                rolesApi.permissionCatalog(signal),
+            ]);
+            return { roles, catalog };
+        },
+    });
+    const listLoading = listQuery.isPending || listQuery.isFetching;
+    const list = !listLoading && listQuery.isSuccess ? listQuery.data : undefined;
+    const listError = !listLoading && listQuery.error ? apiErrorMessage(listQuery.error) : '';
+    const role = list?.roles.find(item => item.id === selection);
     const roleId = role?.id;
-    const grants = permissionsResult?.session === session && permissionsResult.revision === revision
-        && permissionsResult.roleId === roleId ? permissionsResult : null;
+    const grantsQuery = useQuery({
+        ...roleQueryOptions,
+        queryKey: permissionsKey(roleId),
+        queryFn: roleId === undefined ? skipToken : ({ signal }) => rolesApi.getPermissions(roleId, signal),
+    });
+    const grantsLoading = grantsQuery.isPending || grantsQuery.isFetching;
+    const grants = !grantsLoading && grantsQuery.isSuccess ? grantsQuery.data : undefined;
+    const grantsError = !grantsLoading && grantsQuery.error ? apiErrorMessage(grantsQuery.error) : '';
     const message = notice?.session === session ? notice : null;
 
-    useEffect(() => {
-        const controller = new AbortController();
-        async function load() {
-            try {
-                const [roles, catalog] = await Promise.all([
-                    rolesApi.list(controller.signal),
-                    rolesApi.permissionCatalog(controller.signal),
-                ]);
-                if (!controller.signal.aborted && useAuthStore.getState().user === session)
-                    setListResult({ session, revision, data: { roles, catalog } });
-            } catch (failure) {
-                if (!controller.signal.aborted && useAuthStore.getState().user === session)
-                    setListResult({ session, revision, error: apiErrorMessage(failure) });
-            }
-        }
-        void load();
-        return () => controller.abort();
-    }, [session, revision]);
-
-    useEffect(() => {
-        if (roleId === undefined) return;
-        const controller = new AbortController();
-        async function load(id: number) {
-            try {
-                const data = await rolesApi.getPermissions(id, controller.signal);
-                if (!controller.signal.aborted && useAuthStore.getState().user === session)
-                    setPermissionsResult({ session, revision, roleId: id, data });
-            } catch (failure) {
-                if (!controller.signal.aborted && useAuthStore.getState().user === session)
-                    setPermissionsResult({ session, revision, roleId: id, error: apiErrorMessage(failure) });
-            }
-        }
-        void load(roleId);
-        return () => controller.abort();
-    }, [roleId, session, revision]);
-
     function reload() {
-        setRevision(value => value + 1);
+        if (useAuthStore.getState().user === session) {
+            void queryClient.resetQueries({ queryKey: rolesKey });
+        }
     }
 
     function choose(next: typeof selection) {
         if (writing.current || next === selection) return;
-        setPermissionsResult(null);
         setSelection(next);
         setNotice(null);
     }
@@ -134,7 +122,7 @@ export default function RolesPermisos({ session }: { session: AuthUser }) {
         try {
             await useAuthStore.getState().revalidate();
         } catch {
-            // La edicion del propio rol puede haber cambiado el acceso a la seccion.
+            /** La edicion del propio rol puede haber cambiado el acceso a la seccion. */
             if (useAuthStore.getState().user === session) useAuthStore.getState().logoutLocal();
         }
     }
@@ -157,11 +145,11 @@ export default function RolesPermisos({ session }: { session: AuthUser }) {
 
     function savePermissions(event: FormEvent<HTMLFormElement>, id: number) {
         event.preventDefault();
-        if (!grants?.data) return;
+        if (!grants) return;
         const permissions = new FormData(event.currentTarget).getAll('permissions').map(String);
-        const ownAccessMayChange = id === session.roleId && list?.data?.catalog.some(permission => !permissions.includes(permission));
+        const ownAccessMayChange = id === session.roleId && list?.catalog.some(permission => !permissions.includes(permission));
         void write(() => rolesApi.setPermissions(id, permissions), data => {
-            setPermissionsResult({ session, revision, roleId: id, data });
+            queryClient.setQueryData(permissionsKey(id), data);
             setNotice({ session, text: 'Permisos guardados.' });
         }, ownAccessMayChange);
     }
@@ -183,8 +171,8 @@ export default function RolesPermisos({ session }: { session: AuthUser }) {
                     <p className="text-slate-500">Configura qué operaciones puede realizar cada rol.</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                    <button type="button" disabled={!list || saving} onClick={() => { setNotice(null); reload(); }} className={secondaryClass}>Actualizar roles</button>
-                    <button type="button" disabled={!list?.data || saving} onClick={() => choose('new')} className={`${primaryClass} inline-flex items-center gap-1.5`}>
+                    <button type="button" disabled={listLoading || saving} onClick={() => { setNotice(null); reload(); }} className={secondaryClass}>Actualizar roles</button>
+                    <button type="button" disabled={!list || saving} onClick={() => choose('new')} className={`${primaryClass} inline-flex items-center gap-1.5`}>
                         <Plus size={16} aria-hidden="true" /> Crear rol
                     </button>
                 </div>
@@ -192,15 +180,15 @@ export default function RolesPermisos({ session }: { session: AuthUser }) {
 
             {message && <p role={message.error ? 'alert' : 'status'} className={`rounded-lg p-3 text-sm ${message.error ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800'}`}>{message.text}</p>}
             {saving && <p role="status" className="text-sm text-slate-600">Guardando cambios…</p>}
-            {!list && <p role="status" className="text-sm text-slate-600">Cargando roles…</p>}
-            {list?.error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{list.error}</p>}
+            {listLoading && <p role="status" className="text-sm text-slate-600">Cargando roles…</p>}
+            {listError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{listError}</p>}
 
-            {list?.data && <div className="grid items-start gap-5 lg:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
+            {list && <div className="grid items-start gap-5 lg:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)]">
                 <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
                     <h2 className="border-b border-slate-100 px-4 py-3 font-semibold text-slate-800">Roles disponibles</h2>
-                    {list.data.roles.length === 0 && <p className="p-4 text-sm text-slate-600">No hay roles registrados.</p>}
+                    {list.roles.length === 0 && <p className="p-4 text-sm text-slate-600">No hay roles registrados.</p>}
                     <ul className="divide-y divide-slate-100">
-                        {[...list.data.roles].sort((a, b) => a.name.localeCompare(b.name, 'es')).map(item => (
+                        {[...list.roles].sort((a, b) => a.name.localeCompare(b.name, 'es')).map(item => (
                             <li key={item.id}>
                                 <button type="button" disabled={saving} aria-pressed={selection === item.id} onClick={() => choose(item.id)}
                                     className="w-full break-words px-4 py-3 text-left text-sm font-medium text-slate-800 hover:bg-slate-50 aria-pressed:bg-emerald-50 aria-pressed:text-emerald-900 disabled:opacity-60">
@@ -213,7 +201,7 @@ export default function RolesPermisos({ session }: { session: AuthUser }) {
                 </div>
 
                 {role || selection === 'new' ? <div className="min-w-0 space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                    <form key={`${selection}:${revision}`} onSubmit={saveRole} className="space-y-3">
+                    <form key={`${selection}:${listQuery.dataUpdatedAt}`} onSubmit={saveRole} className="space-y-3">
                         <h2 className="break-words font-semibold text-slate-800">{role ? `Datos de ${role.name}` : 'Registrar rol'}</h2>
                         <fieldset disabled={saving} className="grid gap-3 disabled:opacity-60">
                             <label className="space-y-1 text-sm font-medium text-slate-700">
@@ -237,15 +225,15 @@ export default function RolesPermisos({ session }: { session: AuthUser }) {
                     {role && <div className="space-y-3 border-t border-slate-200 pt-5">
                         <h2 className="font-semibold text-slate-800">Permisos del rol</h2>
                         <p className="text-sm text-slate-600">Los cambios se aplican a todos los usuarios del rol. Un rol con todos los permisos obtiene acceso de administrador.</p>
-                        {!grants && <p role="status" className="text-sm text-slate-600">Cargando permisos…</p>}
-                        {grants?.error && <p role="alert" className="text-sm text-rose-800">{grants.error}</p>}
-                        {grants?.data && (
-                            <form key={`${role.id}:${revision}:${grants.data.slice().sort().join(',')}`} onSubmit={event => savePermissions(event, role.id)} className="space-y-3">
+                        {grantsLoading && <p role="status" className="text-sm text-slate-600">Cargando permisos…</p>}
+                        {grantsError && <p role="alert" className="text-sm text-rose-800">{grantsError}</p>}
+                        {grants && (
+                            <form key={`${role.id}:${grantsQuery.dataUpdatedAt}`} onSubmit={event => savePermissions(event, role.id)} className="space-y-3">
                                 <fieldset disabled={saving} className="grid gap-2 sm:grid-cols-2 disabled:opacity-60">
                                     <legend className="sr-only">Seleccionar permisos</legend>
-                                    {list.data.catalog.map(permission => (
+                                    {list.catalog.map(permission => (
                                         <label key={permission} className="flex items-start gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
-                                            <input type="checkbox" name="permissions" value={permission} defaultChecked={grants.data.includes(permission)} className="mt-1 accent-emerald-600" />
+                                            <input type="checkbox" name="permissions" value={permission} defaultChecked={grants.includes(permission)} className="mt-1 accent-emerald-600" />
                                             <span>{Object.hasOwn(permissionLabels, permission) ? permissionLabels[permission as Permission] : permission}</span>
                                         </label>
                                     ))}

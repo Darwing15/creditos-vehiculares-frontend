@@ -341,6 +341,25 @@ export const authApi = {
     },
 
     /**
+     * Solicita el envío de un enlace de recuperación.
+     * @param email Correo de acceso escrito por el usuario.
+     * @returns Promesa resuelta cuando el servidor acepta la solicitud.
+     */
+    async forgotPassword(email: string): Promise<void> {
+        await publicApi.post('/auth/forgot-password', { email });
+    },
+
+    /**
+     * Restablece la contraseña usando el código recibido por correo.
+     * @param token Código de un solo uso.
+     * @param newPassword Contraseña tal como la escribió el usuario.
+     * @returns Promesa resuelta cuando el cambio queda guardado.
+     */
+    async resetPassword(token: string, newPassword: string): Promise<void> {
+        await publicApi.post('/auth/reset-password', { token, newPassword });
+    },
+
+    /**
      * Consulta identidad y permisos con el JWT actual.
      * @returns DTO de /me, que usa id y no userId.
      * @remarks No decodifica el JWT como sustituto de la consulta al servidor.

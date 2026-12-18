@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-test('Reportes filtra y pagina los datos de la sesión y descarga con los filtros aplicados', async () => {
+test('Reportes reprocesa, filtra y pagina los datos de la sesión y exporta con las fechas aplicadas', async () => {
     /* Arrange */
     const dist = path.resolve(__dirname, '../../dist');
     const server = http.createServer((request, response) => {
@@ -27,6 +27,7 @@ test('Reportes filtra y pagina los datos de la sesión y descarga con los filtro
         const requests = [];
         const token = { token: 'token-reportes', tokenType: 'Bearer', expiresIn: 600 };
         const placements = [{ label: 'Cliente titular', type: 'TEXT' }, { label: 'Monto financiado', type: 'MONEY' }];
+        let rejectNextPlacements = false;
         let rejectDownload = false;
 
         async function login(permissions) {
@@ -46,12 +47,18 @@ test('Reportes filtra y pagina los datos de la sesión y descarga con los filtro
                 const params = Object.fromEntries(url.searchParams);
                 requests.push({ path: url.pathname, params, authorization: request.headers().authorization });
                 switch (url.pathname) {
-                    case '/api/reports/PLACEMENTS':
+                    case '/api/reports/PLACEMENTS': {
+                        if (rejectNextPlacements) {
+                            rejectNextPlacements = false;
+                            return route.fulfill({ status: 503, json: {} });
+                        }
+                        const customer = params.from === '2026-11-07' ? 'Cliente del rango aplicado' : 'Ana Muñoz';
                         return route.fulfill({
                             json: params.page === '1'
                                 ? { columns: placements, rows: [['Cliente final', 505.25]], totalElements: 21 }
-                                : { columns: placements, rows: [['Ana Muñoz', 5000.50]], totalElements: 21 }
+                                : { columns: placements, rows: [[customer, 5000.50]], totalElements: 21 }
                         });
+                    }
                     case '/api/reports/ARREARS':
                         return route.fulfill({
                             json: {
@@ -85,11 +92,23 @@ test('Reportes filtra y pagina los datos de la sesión y descarga con los filtro
         await page.getByText('Ana Muñoz', { exact: true }).waitFor();
         const branch = await page.getByText('TOCACHE', { exact: true }).last().isVisible();
         const defaultDates = await Promise.all([page.getByLabel('Desde').inputValue(), page.getByLabel('Hasta').inputValue()]);
-        await page.getByLabel('Desde').fill('2026-11-07');
+        const processButton = page.getByRole('button', { name: 'Procesar datos' });
         const xlsx = page.getByRole('button', { name: 'Exportar Excel (.xlsx)' });
         const pdf = page.getByRole('button', { name: 'Descargar PDF (.pdf)' });
+
+        rejectNextPlacements = true;
+        await processButton.click();
+        assert.match(await page.getByRole('alert').textContent(), /servicio/i);
+        assert.equal(await xlsx.isDisabled(), true);
+        assert.equal(await page.getByRole('table').count(), 0);
+        await processButton.click();
+        await page.getByText('Ana Muñoz', { exact: true }).waitFor();
+
+        await page.getByLabel('Desde').fill('2026-11-07');
         const disabledWithDraft = await xlsx.isDisabled();
-        await page.getByRole('button', { name: 'Procesar datos' }).click();
+        assert.equal(await page.getByText('Ana Muñoz', { exact: true }).isVisible(), true);
+        await processButton.click();
+        await page.getByText('Cliente del rango aplicado', { exact: true }).waitFor();
         await page.getByRole('button', { name: 'Siguiente' }).click();
         await page.getByText('Cliente final', { exact: true }).waitFor();
 
