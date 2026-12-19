@@ -19,7 +19,15 @@ La configuración global requiere `settings:read` para consultar y `settings:wri
 
 ## Dashboard
 
-El panel consulta los indicadores y el historial de pagos de la sucursal autenticada. Las ventas y los créditos requieren `credit-applications:read`. Los ingresos, la mora y el historial requieren `payments:read`. El gráfico muestra seis meses en la moneda seleccionada y el CSV incluye los indicadores autorizados y los tres pagos recientes. La fecha comercial se calcula en hora de Lima.
+El panel comienza en la sede de la sesión. El permiso `dashboard:all-branches` habilita un selector de solo lectura para consultar otra sede o el consolidado. El selector exige además al menos una lectura de Créditos o Cobranza y se limita al panel, el historial y la descarga CSV. Las sedes inactivas mantienen su histórico. La selección no cambia la sede operativa. En bases nuevas, el backend incluye este permiso en V2. Para bases que ya ejecutaron una versión anterior de V2, revisar la guía de inicialización y despliegue del backend. Desplegar primero el backend y volver a iniciar sesión.
+
+En Usuarios → Roles y permisos se puede crear un rol SUPERVISOR con `dashboard:all-branches`, `credit-applications:read` y `payments:read`. Habilita ambas secciones del panel y las consultas locales de esos módulos y Reportes. Omitir la lectura correspondiente para ocultar un bloque.
+
+El panel consulta los indicadores y el historial de pagos de la selección. Las ventas y los créditos requieren `credit-applications:read`. Los ingresos, la mora y el historial requieren `payments:read`. El gráfico muestra seis meses en la moneda seleccionada y el CSV incluye los indicadores autorizados y los tres pagos recientes. La fecha comercial se calcula en hora de Lima.
+
+## Campana de vencimientos
+
+Con `payments:read`, la campana consulta el total de cuotas pendientes de la sede de la sesión para hoy y los próximos siete días en horario de Lima. Al abrirla muestra ocho por página, con cliente, crédito, cuota, fecha, moneda y saldo. La consulta se actualiza cada cinco minutos con la pestaña visible, al recuperar el foco, al abrir el panel y tras un pago o una formalización. También se puede actualizar manualmente. No hay avisos fuera de la aplicación ni cambios en las reglas de cobro.
 
 ## Caja chica
 

@@ -11,10 +11,11 @@ const catalog = [
     'security:branches:read', 'security:branches:write', 'customers:read', 'customers:write',
     'vehicles:read', 'vehicles:write', 'credit-applications:read', 'credit-applications:create',
     'credit-applications:resolve', 'cash:read', 'cash:write', 'payments:read', 'payments:write',
-    'settings:read', 'settings:write',
+    'settings:read', 'settings:write', 'dashboard:all-branches',
 ];
 
 test('Roles protege el acceso administrativo y revalida los permisos del rol propio', { timeout: 60_000 }, async () => {
+    /* Arrange */
     const dist = path.resolve(__dirname, '../../dist');
     const server = http.createServer((request, response) => {
         const pathname = new URL(request.url, 'http://localhost').pathname;
@@ -46,6 +47,9 @@ test('Roles protege el acceso administrativo y revalida los permisos del rol pro
                 const method = request.method();
                 const endpoint = new URL(request.url()).pathname;
                 requests.push({ roleName, method, endpoint });
+                if (endpoint === '/api/collections/upcoming')
+                    return route.fulfill({ json: { date: '2026-11-19', items: [], totalElements: 0 } });
+                if (endpoint === '/api/dashboard/branches') return route.fulfill({ json: [] });
                 if (endpoint === '/api/auth/login' || endpoint === '/api/auth/renew')
                     return route.fulfill({ json: { token: 'token-prueba', tokenType: 'Bearer', expiresIn: 600 } });
                 if (endpoint === '/api/auth/me')
@@ -103,6 +107,7 @@ test('Roles protege el acceso administrativo y revalida los permisos del rol pro
             return page;
         }
 
+        /* Act */
         const admin = await login(catalog, 'ADMINISTRACIÓN');
         await admin.getByRole('link', { name: 'Roles y permisos' }).click();
         await admin.getByRole('button', { name: 'Crear rol' }).click();
@@ -110,12 +115,12 @@ test('Roles protege el acceso administrativo y revalida los permisos del rol pro
         await admin.getByLabel('Descripción').fill('Solicitudes de la sucursal');
         await admin.getByRole('button', { name: 'Guardar rol' }).click();
         await admin.getByRole('heading', { name: 'Datos de ASESOR' }).waitFor();
-        assert.deepEqual(writes[0], { method: 'POST', body: { name: 'ASESOR', description: 'Solicitudes de la sucursal' } });
+        await admin.getByRole('checkbox', { name: /Consultar otras sedes en el Dashboard/ }).waitFor();
+        const branchOption = await admin.getByRole('checkbox', { name: /Consultar otras sedes en el Dashboard/ }).count();
         await admin.getByRole('checkbox', { name: 'Consultar clientes', exact: true }).check();
         await admin.getByRole('checkbox', { name: 'Consultar solicitudes de crédito', exact: true }).check();
         await admin.getByRole('button', { name: 'Guardar permisos' }).click();
         await admin.getByText('Permisos guardados.').waitFor();
-        assert.deepEqual(writes[1], { method: 'PUT', body: { permissions: ['customers:read', 'credit-applications:read'] } });
 
         await admin.getByRole('link', { name: 'Colaboradores' }).click();
         await admin.getByRole('button', { name: 'Registrar usuario' }).click();
@@ -125,7 +130,7 @@ test('Roles protege el acceso administrativo y revalida los permisos del rol pro
         await admin.getByRole('link', { name: 'Roles y permisos' }).click();
         await admin.getByRole('button', { name: 'ASESOR', exact: false }).click();
         await admin.getByRole('checkbox', { name: 'Consultar clientes', exact: true }).waitFor();
-        assert.equal(await admin.getByRole('checkbox', { name: 'Consultar clientes', exact: true }).isChecked(), true);
+        const checked = await admin.getByRole('checkbox', { name: 'Consultar clientes', exact: true }).isChecked();
         await admin.getByLabel('Nombre del rol').fill('asesor de crédito');
         await admin.getByRole('button', { name: 'Guardar datos' }).click();
         await admin.getByRole('heading', { name: 'Datos de ASESOR DE CRÉDITO' }).waitFor();
@@ -146,18 +151,27 @@ test('Roles protege el acceso administrativo y revalida los permisos del rol pro
             admin.waitForResponse(response => response.url() === base + '/api/auth/me'),
             admin.getByRole('button', { name: 'Guardar permisos' }).click(),
         ]);
-        assert.equal(profileRefresh.status(), 200);
         await admin.getByRole('alert').filter({ hasText: 'Esta sección requiere permisos de administrador.' }).waitFor();
-        assert.equal(await admin.getByRole('link', { name: 'Roles y permisos', exact: true }).count(), 0);
-        assert.equal(await admin.getByRole('link', { name: 'Clientes', exact: true }).count(), 0);
+        const adminLinks = await admin.getByRole('link', { name: 'Roles y permisos', exact: true }).count();
+        const customerLinks = await admin.getByRole('link', { name: 'Clientes', exact: true }).count();
 
         const limited = await login(catalog.filter(permission => permission !== 'vehicles:write'), 'ADMIN');
-        assert.equal(await limited.getByRole('link', { name: 'Roles y permisos' }).count(), 0);
+        const limitedLinks = await limited.getByRole('link', { name: 'Roles y permisos' }).count();
         await limited.evaluate(() => {
             history.pushState({}, '', '/usuarios?seccion=roles');
             window.dispatchEvent(new PopStateEvent('popstate'));
         });
         await limited.getByRole('alert').filter({ hasText: 'Esta sección requiere permisos de administrador.' }).waitFor();
+
+        /* Assert */
+        assert.equal(branchOption, 1);
+        assert.deepEqual(writes[0], { method: 'POST', body: { name: 'ASESOR', description: 'Solicitudes de la sucursal' } });
+        assert.deepEqual(writes[1], { method: 'PUT', body: { permissions: ['customers:read', 'credit-applications:read'] } });
+        assert.equal(checked, true);
+        assert.equal(profileRefresh.status(), 200);
+        assert.equal(adminLinks, 0);
+        assert.equal(customerLinks, 0);
+        assert.equal(limitedLinks, 0);
         assert.equal(requests.some(call => call.roleName === 'ADMIN' && call.endpoint.startsWith('/api/security/roles')), false);
     } finally {
         if (browser) await browser.close();

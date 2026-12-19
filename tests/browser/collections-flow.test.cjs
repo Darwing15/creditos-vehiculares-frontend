@@ -56,6 +56,8 @@ const { chromium } = require('playwright');
                         }
                     });
                 }
+                if (url.pathname === '/api/collections/upcoming')
+                    return route.fulfill({ json: { date: '2026-11-19', items: [], totalElements: 0 } });
                 if (url.pathname.endsWith('/dashboard'))
                     return route.fulfill({
                         json: {

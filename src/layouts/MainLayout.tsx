@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import UpcomingBell from '../components/UpcomingBell';
 import { useAuthStore } from '../stores/authStore';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -175,9 +176,12 @@ export default function MainLayout() {
           </div>
 
           <div className="flex items-center gap-4">
-            <button type="button" disabled aria-label="Notificaciones no disponibles" title="Notificaciones no disponibles" className="relative p-2 text-slate-400 disabled:opacity-50 disabled:cursor-not-allowed">
-              <Bell size={20} />
-            </button>
+            {user && canAccessModule('cobranza', user.permissions)
+              ? <UpcomingBell key={user.id + ':' + user.branchId} user={user} />
+              : <button type="button" disabled aria-label="Notificaciones no disponibles"
+                  title="Notificaciones no disponibles" className="cursor-not-allowed p-2 text-slate-400 opacity-50">
+                  <Bell size={20} />
+                </button>}
           </div>
         </header>
 

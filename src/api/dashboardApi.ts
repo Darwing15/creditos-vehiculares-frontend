@@ -1,7 +1,15 @@
 import type { PaymentCurrency, PaymentMethod } from './collectionsApi';
 import { api } from './http';
 
+export interface DashboardBranch {
+    id: number;
+    code: string;
+    name: string;
+    active: boolean;
+}
+
 export interface DashboardPayment {
+    branchName: string;
     code: string;
     customerName: string | null;
     creditNumber: string;
@@ -32,17 +40,21 @@ export interface DashboardPaymentPage {
 }
 
 /**
- * Consulta los indicadores y pagos de la sucursal autenticada.
+ * Consulta el alcance seleccionado. Sin filtro se conserva la sede de la sesión.
  * @author DarwinG
  */
 export const dashboardApi = {
-    async summary(signal: AbortSignal) {
-        const { data } = await api.get<DashboardSummary>('/dashboard', { signal });
+    async branches(signal: AbortSignal) {
+        const { data } = await api.get<DashboardBranch[]>('/dashboard/branches', { signal });
         return data;
     },
-    async payments(page: number, size: number, signal: AbortSignal) {
+    async summary(signal: AbortSignal, branch?: string) {
+        const { data } = await api.get<DashboardSummary>('/dashboard', { signal, params: { branch } });
+        return data;
+    },
+    async payments(page: number, size: number, signal: AbortSignal, branch?: string) {
         const { data } = await api.get<DashboardPaymentPage>('/dashboard/payments', {
-            params: { page, size },
+            params: { page, size, branch },
             signal,
         });
         return data;

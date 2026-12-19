@@ -16,6 +16,12 @@ export interface CollectionItem {
     daysOverdue: number;
 }
 
+export interface UpcomingPage {
+    date: string;
+    items: Pick<CollectionItem, 'creditNumber' | 'installmentNumber' | 'customerName' | 'currency' | 'dueDate' | 'balance'>[];
+    totalElements: number;
+}
+
 export interface CollectionTotals {
     currency: PaymentCurrency;
     overdueBalance: number;
@@ -47,6 +53,10 @@ export interface PaymentReceipt {
  * @author DarwinG
  */
 export const collectionsApi = {
+    async upcoming(page: number, size: number, signal: AbortSignal) {
+        const { data } = await api.get<UpcomingPage>('/collections/upcoming', { params: { page, size }, signal });
+        return data;
+    },
     async list(search: string, band: CollectionBand, page: number, size: number, signal: AbortSignal) {
         const { data } = await api.get<CollectionPage>('/collections', {
             params: { search: search.trim(), band, page, size },

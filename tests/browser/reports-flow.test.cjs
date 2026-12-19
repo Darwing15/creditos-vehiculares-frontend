@@ -41,6 +41,8 @@ test('Reportes reprocesa, filtra y pagina los datos de la sesión y exporta con 
                     return route.fulfill({ json: token });
                 if (url.pathname.endsWith('/auth/me'))
                     return route.fulfill({ json: { ...user, permissions } });
+                if (url.pathname === '/api/collections/upcoming')
+                    return route.fulfill({ json: { date: '2026-11-19', items: [], totalElements: 0 } });
                 if (url.pathname.endsWith('/dashboard'))
                     return route.fulfill({ json: { date: '2026-11-19', credit: null, collections: null } });
 
@@ -98,15 +100,15 @@ test('Reportes reprocesa, filtra y pagina los datos de la sesión y exporta con 
 
         rejectNextPlacements = true;
         await processButton.click();
-        assert.match(await page.getByRole('alert').textContent(), /servicio/i);
-        assert.equal(await xlsx.isDisabled(), true);
-        assert.equal(await page.getByRole('table').count(), 0);
+        const loadError = await page.getByRole('alert').textContent();
+        const disabledAfterError = await xlsx.isDisabled();
+        const tablesAfterError = await page.getByRole('table').count();
         await processButton.click();
         await page.getByText('Ana Muñoz', { exact: true }).waitFor();
 
         await page.getByLabel('Desde').fill('2026-11-07');
         const disabledWithDraft = await xlsx.isDisabled();
-        assert.equal(await page.getByText('Ana Muñoz', { exact: true }).isVisible(), true);
+        const previousVisible = await page.getByText('Ana Muñoz', { exact: true }).isVisible();
         await processButton.click();
         await page.getByText('Cliente del rango aplicado', { exact: true }).waitFor();
         await page.getByRole('button', { name: 'Siguiente' }).click();
@@ -131,6 +133,10 @@ test('Reportes reprocesa, filtra y pagina los datos de la sesión y exporta con 
         await limited.getByRole('columnheader', { name: 'Saldo vencido' }).waitFor();
 
         /* Assert */
+        assert.match(loadError, /servicio/i);
+        assert.equal(disabledAfterError, true);
+        assert.equal(tablesAfterError, 0);
+        assert.equal(previousVisible, true);
         assert.equal(branch, true);
         assert.deepEqual(defaultDates, ['2026-11-01', '2026-11-19']);
         assert.equal(disabledWithDraft, true);

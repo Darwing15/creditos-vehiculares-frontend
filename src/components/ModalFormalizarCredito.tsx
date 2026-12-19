@@ -4,6 +4,7 @@ import { creditApplicationsApi } from '../api/creditApplicationsApi';
 import type { FormalizedCredit } from '../api/creditApplicationsApi';
 import { apiErrorMessage } from '../api/http';
 import { useAuthStore } from '../stores/authStore';
+import { useQueryClient } from '@tanstack/react-query';
 import { formatCreditDueDate } from '../utils/creditDates';
 import CreditBillingPreviewPanel from './CreditBillingPreviewPanel';
 import CreditContractsPanel from './CreditContractsPanel';
@@ -13,6 +14,7 @@ type Props = { code: string; mode: 'formalize' | 'view'; onClose: () => void };
 
 /** Permite probar la formalizacion o consultar el credito guardado. */
 export default function ModalFormalizarCredito({ code, mode, onClose }: Props) {
+  const queryClient = useQueryClient();
   const user = useAuthStore(state => state.user);
   const [contractsOpen, setContractsOpen] = useState(false);
   const [billingOpen, setBillingOpen] = useState(false);
@@ -54,8 +56,10 @@ export default function ModalFormalizarCredito({ code, mode, onClose }: Props) {
     inFlight.current = true; setSaving(true); setError('');
     try {
       const result = await creditApplicationsApi.formalize(code, signed.toISOString(), dueDate);
-      if (useAuthStore.getState().user === user)
+      if (user && useAuthStore.getState().user === user) {
         setCredit(result);
+        void queryClient.invalidateQueries({ queryKey: ['collections', user.id, user.branchId, 'upcoming'] });
+      }
     } catch (failure) {
       if (useAuthStore.getState().user === user)
         setError(apiErrorMessage(failure));

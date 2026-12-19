@@ -59,6 +59,8 @@ test('dashboard reintenta, actualiza el historial paginado y exporta según la s
                     return route.fulfill({ json: user });
                 case '/api/auth/logout-all':
                     return route.fulfill({ status: 204 });
+                case '/api/collections/upcoming':
+                    return route.fulfill({ json: { date: '2026-11-18', items: [], totalElements: 0 } });
                 case '/api/dashboard':
                     summaryCalls += 1;
                     if (summaryCalls === 1) return route.fulfill({ status: 503, json: {} });
@@ -100,51 +102,57 @@ test('dashboard reintenta, actualiza el historial paginado y exporta según la s
         const csv = fs.readFileSync(await download.path(), 'utf8');
         await page.getByRole('button', { name: 'Ver todas las transacciones' }).click();
         const history = page.getByRole('region', { name: 'Historial de cobranzas' });
-        assert.match(await history.getByRole('alert').textContent(), /servicio/i);
+        const historyError = await history.getByRole('alert').textContent();
         await history.getByRole('button', { name: 'Reintentar historial' }).click();
         await history.getByRole('button', { name: 'Siguiente' }).click();
         await history.getByText('CLIENTE 21', { exact: true }).waitFor();
         await page.setViewportSize({ width: 390, height: 844 });
         await page.waitForFunction(() => document.documentElement.scrollWidth <= window.innerWidth);
 
-        /* Assert */
-        assert.match(failed, /servicio/i);
-        assert.equal(disabledDuringError, true);
-        assert.equal(await page.getByRole('note', { name: 'Vista de demostración' }).count(), 0);
-        assert.equal(await page.getByText('CENTRAL · 18/11/2026').isVisible(), true);
-        const income = page.getByText('Ingresos del Mes').locator('..');
-        assert.match(await income.textContent(), /S\/.*1,000\.00.*USD.*125\.50/);
-        assert.ok(csv.startsWith('\uFEFF'));
-        assert.match(csv, /"Créditos activos","2026-11-18","",7/);
-        assert.match(csv, /"Ventas del mes","2026-11-01","USD",1000/);
-        assert.ok(csv.includes(payments[0].code));
-        assert.equal(download.suggestedFilename(), 'dashboard-2026-11-18.csv');
-        assert.equal(await history.getByRole('row').count(), 2);
-        assert.equal(await history.getByRole('button', { name: 'Siguiente' }).isDisabled(), true);
-        assert.deepEqual(historyQueries, [
-            { page: '0', size: '20' }, { page: '0', size: '20' }, { page: '1', size: '20' }
-        ]);
+        const firstCode = payments[0].code;
+        const noDemo = await page.getByRole('note', { name: 'Vista de demostración' }).count();
+        const localTitle = await page.getByText('CENTRAL · 18/11/2026').isVisible();
+        const income = await page.getByText('Ingresos del Mes').locator('..').textContent();
+        const rows = await history.getByRole('row').count();
+        const endOfList = await history.getByRole('button', { name: 'Siguiente' }).isDisabled();
+        const selectorCount = await page.getByLabel('Sede del panel').count();
 
         payments.unshift({ ...payments[0], code: randomUUID(), customerName: 'CLIENTE NUEVO' });
         summary.collections.recentPayments = payments.slice(0, 3);
         await page.getByRole('button', { name: 'Actualizar', exact: true }).click();
         await page.getByText('CLIENTE NUEVO', { exact: true }).waitFor();
         await history.getByText('Mostrando 21 a 22 de 22 registros').waitFor();
-        assert.deepEqual(historyQueries.at(-1), { page: '1', size: '20' });
 
-        /* Arrange */
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.getByTitle('Cerrar todas mis sesiones').click();
         await page.waitForURL('**/login');
         user.permissions = ['credit-applications:read'];
 
-        /* Act */
         await login();
         await page.getByText('Créditos Activos').waitFor();
         const [limitedDownload] = await Promise.all([page.waitForEvent('download'), exportButton.click()]);
         const limitedCsv = fs.readFileSync(await limitedDownload.path(), 'utf8');
 
         /* Assert */
+        assert.match(failed, /servicio/i);
+        assert.match(historyError, /servicio/i);
+        assert.equal(disabledDuringError, true);
+        assert.equal(noDemo, 0);
+        assert.equal(localTitle, true);
+        assert.equal(selectorCount, 0);
+        assert.match(income, /S\/.*1,000\.00.*USD.*125\.50/);
+        assert.ok(csv.startsWith('\uFEFF'));
+        assert.match(csv, /"Créditos activos","2026-11-18","",7/);
+        assert.match(csv, /"Ventas del mes","2026-11-01","USD",1000/);
+        assert.ok(csv.includes(firstCode));
+        assert.equal(download.suggestedFilename(), 'dashboard-2026-11-18.csv');
+        assert.equal(rows, 2);
+        assert.equal(endOfList, true);
+        assert.deepEqual(historyQueries, [
+            { page: '0', size: '20' }, { page: '0', size: '20' },
+            { page: '1', size: '20' }, { page: '1', size: '20' }
+        ]);
+        assert.equal(await page.getByRole('button', { name: 'Notificaciones no disponibles' }).isDisabled(), true);
         assert.equal(await page.getByText('Últimas Cobranzas').count(), 0);
         assert.equal(await page.getByText('Ingresos del Mes').count(), 0);
         assert.equal(await page.getByRole('button', { name: 'Ver todas las transacciones' }).count(), 0);

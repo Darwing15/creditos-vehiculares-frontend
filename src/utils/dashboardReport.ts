@@ -35,7 +35,7 @@ export function downloadDashboardReport(summary: DashboardSummary, branchName: s
             rows.push([branchName, 'Ingresos del mes', date, currency, amount, '']);
         }
         for (const payment of collections.recentPayments) {
-            rows.push([branchName, 'Cobranza reciente', payment.paidAt, payment.currency, payment.amount, payment.code]);
+            rows.push([payment.branchName ?? branchName, 'Cobranza reciente', payment.paidAt, payment.currency, payment.amount, payment.code]);
         }
     }
 

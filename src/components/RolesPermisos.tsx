@@ -31,6 +31,7 @@ const permissionLabels: Record<Permission, string> = {
     'payments:write': 'Registrar pagos de cuotas',
     'settings:read': 'Consultar configuración global',
     'settings:write': 'Editar configuración global',
+    'dashboard:all-branches': 'Consultar otras sedes en el Dashboard (requiere lectura de créditos o cobranza)',
 };
 
 const inputClass = 'w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:outline-emerald-600';

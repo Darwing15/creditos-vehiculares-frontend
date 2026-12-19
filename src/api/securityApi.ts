@@ -32,6 +32,7 @@ export const PERMISSIONS = [
     'payments:write',
     'settings:read',
     'settings:write',
+    'dashboard:all-branches',
 ] as const;
 
 /**

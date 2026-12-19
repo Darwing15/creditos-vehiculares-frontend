@@ -5,6 +5,7 @@ import { AlertCircle, DollarSign, Download, RefreshCw, TrendingUp, Users } from 
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { dashboardApi } from '../api/dashboardApi';
 import type { DashboardSummary } from '../api/dashboardApi';
+import type { AuthUser } from '../api/securityApi';
 import type { PaymentCurrency, PaymentMethod } from '../api/collectionsApi';
 import { apiErrorMessage } from '../api/http';
 import ListPagination from '../components/ListPagination';
@@ -19,7 +20,13 @@ const monthFormat = new Intl.DateTimeFormat('es-PE', { month: 'short', year: '2-
 const methods: Record<PaymentMethod, string> = { CASH: 'Efectivo', TRANSFER: 'Transferencia', YAPE: 'Yape' };
 const pageSize = 20;
 const actionStyle = 'inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 font-medium text-slate-700 shadow-sm hover:bg-slate-50';
-type DashboardQueryKey = readonly ['dashboard', userId: number, branchId: number, canReadCredit: boolean, canReadPayments: boolean];
+type DashboardQueryKey = readonly ['dashboard', {
+    userId: number;
+    branchId: number;
+    canReadCredit: boolean;
+    canReadPayments: boolean;
+    branch?: string;
+}];
 const dashboardQueryOptions = {
     /** Cobranza y Creditos pueden cambiar los indicadores al navegar entre modulos. */
     staleTime: 0,
@@ -29,26 +36,61 @@ const dashboardQueryOptions = {
 } as const;
 
 /**
- * Muestra la actividad de la sucursal segun los permisos efectivos de lectura.
+ * Mantiene el alcance visual separado de la sede operativa y de los demás módulos.
  * @author DarwinG
  */
 export default function Dashboard() {
     const user = useAuthStore(state => state.user);
     if (!user) return null;
+    return <DashboardScope key={[user.id, user.branchId, ...user.permissions].join(':')} user={user} />;
+}
+
+function DashboardScope({ user }: { user: AuthUser }) {
+    const [selection, setSelection] = useState('');
     const canReadCredit = canAccessModule('creditos', user.permissions);
     const canReadPayments = canAccessModule('cobranza', user.permissions);
-    const dashboardKey: DashboardQueryKey = ['dashboard', user.id, user.branchId, canReadCredit, canReadPayments];
+    const canSelect = (canReadCredit || canReadPayments) && user.permissions.includes('dashboard:all-branches');
+    const options = useQuery({
+        ...dashboardQueryOptions,
+        queryKey: ['dashboard-branches', user.id, user.branchId],
+        queryFn: ({ signal }) => dashboardApi.branches(signal),
+        enabled: canSelect,
+    });
+    const selected = options.data?.find(item => String(item.id) === selection);
+    const branch = canSelect && (selection === 'ALL' || selected) ? selection : '';
+    const branchName = branch === 'ALL' ? 'Todas las sedes' : selected?.name ?? user.branchName;
+    const dashboardKey: DashboardQueryKey = ['dashboard', {
+        userId: user.id, branchId: user.branchId, canReadCredit, canReadPayments, branch: branch || undefined,
+    }];
+    const selector = canSelect && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+            <label className="text-sm font-medium text-slate-700" htmlFor="dashboard-scope">Sede del panel</label>
+            <select id="dashboard-scope" value={branch} onChange={event => setSelection(event.target.value)}
+                className="min-w-0 max-w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:outline-emerald-600">
+                <option value="">Mi sede · {user.branchName}</option>
+                <option value="ALL">Todas las sedes</option>
+                {options.data?.filter(item => item.id !== user.branchId).map(item => (
+                    <option key={item.id} value={item.id}>{item.name} · {item.code}{item.active ? '' : ' (inactiva)'}</option>
+                ))}
+            </select>
+            {options.isFetching && <span className="text-sm text-slate-500">Cargando sedes…</span>}
+            {options.isError && <button type="button" onClick={() => void options.refetch()}
+                className="text-sm text-rose-700 underline">Reintentar carga de sedes</button>}
+        </div>
+    );
     return (
         <BranchDashboard
-            key={dashboardKey.join(':')}
+            key={branch}
             dashboardKey={dashboardKey}
-            branchName={user.branchName}
+            branchName={branchName}
+            selector={selector}
             canReadDashboard={canReadCredit || canReadPayments}
         />
     );
 }
 
-function BranchDashboard({ dashboardKey, branchName, canReadDashboard }: {
+function BranchDashboard({ dashboardKey, branchName, selector, canReadDashboard }: {
+    selector: ReactNode;
     dashboardKey: DashboardQueryKey;
     branchName: string;
     canReadDashboard: boolean;
@@ -59,7 +101,7 @@ function BranchDashboard({ dashboardKey, branchName, canReadDashboard }: {
     const { data, error: failure, isPending, isFetching } = useQuery({
         ...dashboardQueryOptions,
         queryKey: [...dashboardKey, 'summary'],
-        queryFn: ({ signal }) => dashboardApi.summary(signal),
+        queryFn: ({ signal }) => dashboardApi.summary(signal, dashboardKey[1].branch),
         enabled: canReadDashboard,
     });
     const loading = isPending || isFetching;
@@ -71,11 +113,12 @@ function BranchDashboard({ dashboardKey, branchName, canReadDashboard }: {
     return (
         <div className="space-y-6 p-4 sm:p-6">
             <header className="flex flex-wrap items-start justify-between gap-4">
-                <div>
+                <div className="min-w-0 max-w-full break-words">
                     <h1 className="text-2xl font-bold text-slate-800">Panel de Control</h1>
                     <p className="text-slate-500">
                         {branchName}{summary && ` · ${formatCreditDueDate(summary.date)}`}
                     </p>
+                    {selector}
                 </div>
                 {canReadDashboard && (
                     <div className="flex flex-wrap gap-2">
@@ -129,6 +172,7 @@ function BranchDashboard({ dashboardKey, branchName, canReadDashboard }: {
                                         <li key={payment.code} className="flex items-center justify-between gap-3 border-b border-slate-50 py-2.5 last:border-0">
                                             <div className="min-w-0 break-words">
                                                 <p className="text-sm font-semibold text-slate-800">{payment.customerName ?? 'Cliente no disponible'}</p>
+                                                {dashboardKey[1].branch === 'ALL' && <p className="text-xs text-slate-600">{payment.branchName}</p>}
                                                 <p className="mt-0.5 text-xs text-slate-500">{formatCreditResolution(payment.paidAt)}</p>
                                             </div>
                                             <span className="shrink-0 rounded-lg bg-emerald-50 px-2 py-1 text-sm font-bold text-emerald-700">
@@ -216,7 +260,7 @@ function PaymentHistory({ dashboardKey }: { dashboardKey: DashboardQueryKey }) {
     const { data: result, error: failure, isPending, isFetching, refetch } = useQuery({
         ...dashboardQueryOptions,
         queryKey: [...dashboardKey, 'payments', page, pageSize],
-        queryFn: ({ signal }) => dashboardApi.payments(page, pageSize, signal),
+        queryFn: ({ signal }) => dashboardApi.payments(page, pageSize, signal, dashboardKey[1].branch),
     });
     const loading = isPending || isFetching;
     const error = !loading && failure ? apiErrorMessage(failure) : '';
@@ -244,6 +288,7 @@ function PaymentHistory({ dashboardKey }: { dashboardKey: DashboardQueryKey }) {
                             <table className="w-full text-left text-sm">
                                 <thead className="bg-slate-50 text-slate-600">
                                     <tr>
+                                        {dashboardKey[1].branch === 'ALL' && <th scope="col" className="px-5 py-3">Sede</th>}
                                         {['Fecha', 'Cliente', 'Crédito', 'Cuota', 'Medio', 'Importe'].map(title =>
                                             <th key={title} scope="col" className="px-5 py-3">{title}</th>
                                         )}
@@ -252,6 +297,7 @@ function PaymentHistory({ dashboardKey }: { dashboardKey: DashboardQueryKey }) {
                                 <tbody className="divide-y divide-slate-100">
                                     {result.items.map(payment => (
                                         <tr key={payment.code}>
+                                            {dashboardKey[1].branch === 'ALL' && <td className="px-5 py-3">{payment.branchName}</td>}
                                             <td className="whitespace-nowrap px-5 py-3">{formatCreditResolution(payment.paidAt)}</td>
                                             <td className="px-5 py-3">{payment.customerName ?? 'Cliente no disponible'}</td>
                                             <td className="px-5 py-3">{payment.creditNumber}</td>
